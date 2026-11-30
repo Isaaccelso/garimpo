@@ -69,7 +69,7 @@ Sistema de prospecção completo, aberto e grátis. Você baixa, sobe onde quise
 - **Travas e Custos** — cada trava liga e desliga sozinha, com teto de gasto por dia; e cada token gasto aparece em Custos.
 - **Lista negra** — o que nunca pode sair num texto. Bloqueia o envio.
 - **Skills dos agentes** — os manuais (SKILL.md) que o seu agente lê. Já vem com as 8 skills do [skill-prospeccao](https://github.com/matheusmongarde/skill-prospeccao) e importa qualquer repositório do GitHub.
-- **Cobranças** — link de pagamento por Mercado Pago, Stripe, Asaas ou Pix direto (QR com a sua chave). Pagou, o negócio fecha sozinho.
+- **Cobranças** — link de pagamento por Mercado Pago, Stripe, Asaas, Vendria ou Pix direto (QR com a sua chave). Pagou, o negócio fecha sozinho.
 - **API completa** — tudo que o painel faz, um agente (Claude Code, Codex, n8n…) faz por `/api/v1`.
 
 Nada de chave minha aqui dentro: cada pessoa cola as dela no painel, e elas ficam cifradas no seu banco.
@@ -170,7 +170,7 @@ O mapa (`GET /api/v1`) lista cada rota com exemplo. OpenAPI em `/api/v1/openapi.
 
 ## Webhooks
 
-Em **Conexões**, cada provedor mostra o endereço para colar no painel dele. Sem webhook também funciona: a página de pagamento confere sozinha quando é aberta.
+Em **Conexões**, cada provedor mostra o endereço para colar no painel dele. Para a Vendria, cadastre `/api/webhooks/vendria`, assine `order.paid` e informe o segredo `whsec_` nas configurações. Sem webhook também funciona: a página de pagamento confere sozinha quando é aberta.
 
 ## Esqueci a senha
 

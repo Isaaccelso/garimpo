@@ -32,6 +32,10 @@ export async function testarIntegracao(g: GrupoId, p: string, emailDoUsuario: st
       const r = await pedir(`${base}/finance/balance`, { access_token: String(v.apiKey), "user-agent": "garimpo" });
       return r.ok ? { ok: true, mensagem: "Chave do Asaas válida." } : { ok: false, mensagem: `O Asaas recusou a chave (${r.status}).` };
     }
+    if (g === "checkout" && p === "vendria") {
+      const r = await pedir("https://vendria.com.br/api/v1/orders?limit=1", { authorization: `Bearer ${v.apiKey}`, accept: "application/json" });
+      return r.ok ? { ok: true, mensagem: `Chave Vendria válida (${v.sandbox === true ? "modo de teste" : "produção"}).` } : { ok: false, mensagem: `A Vendria recusou a chave (${r.status}).` };
+    }
     if (g === "checkout" && p === "pix_manual") {
       return v.chave && v.nome && v.cidade ? { ok: true, mensagem: "Pronto: o QR do Pix sai com a sua chave." } : { ok: false, mensagem: "Preencha chave, nome e cidade." };
     }

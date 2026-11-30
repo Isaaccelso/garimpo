@@ -79,6 +79,17 @@ export const GRUPOS: Grupo[] = [
         ],
       },
       {
+        id: "vendria",
+        nome: "Vendria",
+        resumo: "Pix e cartão pelo checkout hospedado da Vendria, com confirmação automática por webhook.",
+        ondePegar: { texto: "Configurações → API keys", link: "https://vendria.com.br/docs/api-keys" },
+        campos: [
+          { id: "apiKey", rotulo: "Chave de API", secreto: true, exemplo: "vnd_sk_…" },
+          { id: "webhookSecret", rotulo: "Segredo do webhook", secreto: true, opcional: true, exemplo: "whsec_…", dica: "Cadastre /api/webhooks/vendria em Configurações → Integrações e assine order.paid. Sem o segredo, a confirmação automática fica desativada." },
+          { id: "sandbox", rotulo: "Usar chave de teste", tipo: "booleano", opcional: true },
+        ],
+      },
+      {
         id: "pix_manual",
         nome: "Pix direto",
         resumo: "Sem intermediário: gera o QR do Pix com a sua chave. Você confirma o pagamento à mão.",
