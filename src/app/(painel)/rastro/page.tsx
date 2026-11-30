@@ -7,6 +7,7 @@ import { db } from "@/lib/db";
 import { exigirUsuario } from "@/lib/sessao";
 
 export const metadata = { title: "Rastro" };
+export const maxDuration = 180;
 
 export default async function Rastro() {
   const usuario = await exigirUsuario();

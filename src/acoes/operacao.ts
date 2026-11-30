@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { after } from "next/server";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 
@@ -29,6 +30,38 @@ const falha = (e: unknown): Resultado => ({ ok: false, mensagem: e instanceof Er
 
 export type ResultadoBusca = (EstadoBuscaRastro & { ok: boolean }) | { ok: boolean; mensagem?: string } | null;
 
+async function executarBuscaRastro(buscaId: string, modo: string, termo: string, cidade: string, limite: number, semSite: boolean) {
+  try {
+    await db.buscaRastro.update({ where: { id: buscaId }, data: { status: "BUSCANDO" } });
+    let lugares: Lugar[];
+    if (modo === "nome") lugares = await buscarPorNome(termo, cidade);
+    else {
+      const ja = await db.negocio.findMany({ where: { placeId: { not: null }, cidade }, select: { placeId: true }, take: 20, orderBy: { criadoEm: "desc" } });
+      // Só sem site: pede mais ao Maps e filtra (a maioria dos negócios tem site).
+      lugares = await buscarPorTipo(termo, cidade, semSite ? Math.min(20, limite * 3) : limite, ja.map((x) => x.placeId!));
+    }
+    const total = lugares.length;
+    if (semSite) lugares = lugares.filter((l) => !l.site).slice(0, limite);
+    if (semSite && !lugares.length) {
+      await db.buscaRastro.update({
+        where: { id: buscaId },
+        data: { status: "CONCLUIDA", mensagem: `Os ${total} lugares encontrados já têm site. Tente outra cidade ou outro termo.`, lugares: "[]" },
+      });
+      return;
+    }
+    const ids = lugares.map((l) => l.placeId).filter(Boolean) as string[];
+    const existentes = new Set((await db.negocio.findMany({ where: { placeId: { in: ids } }, select: { placeId: true } })).map((x) => x.placeId));
+    const resultado = lugares.map((l) => ({ ...l, jaTem: !!l.placeId && existentes.has(l.placeId) }));
+    await db.buscaRastro.update({
+      where: { id: buscaId },
+      data: { status: "CONCLUIDA", mensagem: lugares.length ? null : "Nada encontrado. Tente outro termo ou cidade.", lugares: JSON.stringify(resultado) },
+    });
+  } catch (e) {
+    const mensagem = e instanceof Error ? e.message : String(e);
+    await db.buscaRastro.update({ where: { id: buscaId }, data: { status: "ERRO", mensagem } }).catch(() => null);
+  }
+}
+
 export async function buscarNoRastro(_: ResultadoBusca, f: FormData): Promise<ResultadoBusca> {
   const usuario = await exigirUsuario();
   const modo = texto(f, "modo");
@@ -44,34 +77,8 @@ export async function buscarNoRastro(_: ResultadoBusca, f: FormData): Promise<Re
     create: { usuarioId: usuario.id, modo: modo === "nome" ? "nome" : "tipo", termo, cidade, limite, semSite, status: "FILA", mensagem: null, lugares: "[]", criadoEm: new Date() },
     update: { modo: modo === "nome" ? "nome" : "tipo", termo, cidade, limite, semSite, status: "FILA", mensagem: null, lugares: "[]", criadoEm: new Date() },
   });
-  try {
-    await db.buscaRastro.update({ where: { id: busca.id }, data: { status: "BUSCANDO" } });
-    let lugares: Lugar[];
-    if (modo === "nome") lugares = await buscarPorNome(termo, cidade);
-    else {
-      const ja = await db.negocio.findMany({ where: { placeId: { not: null }, cidade }, select: { placeId: true }, take: 20, orderBy: { criadoEm: "desc" } });
-      // Só sem site: pede mais ao Maps e filtra (a maioria dos negócios tem site).
-      lugares = await buscarPorTipo(termo, cidade, semSite ? Math.min(20, limite * 3) : limite, ja.map((x) => x.placeId!));
-    }
-    const total = lugares.length;
-    if (semSite) lugares = lugares.filter((l) => !l.site).slice(0, limite);
-    if (semSite && !lugares.length) {
-      const mensagem = `Os ${total} lugares encontrados já têm site. Tente outra cidade ou outro termo.`;
-      const salvo = await db.buscaRastro.update({ where: { id: busca.id }, data: { status: "CONCLUIDA", mensagem, lugares: "[]" } });
-      return { ...(await lerBuscaRastro(usuario.id))!, ok: true, mensagem, atualizadoEm: salvo.atualizadoEm.toISOString() };
-    }
-    const ids = lugares.map((l) => l.placeId).filter(Boolean) as string[];
-    const existentes = new Set((await db.negocio.findMany({ where: { placeId: { in: ids } }, select: { placeId: true } })).map((x) => x.placeId));
-    const resultado = lugares.map((l) => ({ ...l, jaTem: !!l.placeId && existentes.has(l.placeId) }));
-    const mensagem = lugares.length ? null : "Nada encontrado. Tente outro termo ou cidade.";
-    await db.buscaRastro.update({ where: { id: busca.id }, data: { status: "CONCLUIDA", mensagem, lugares: JSON.stringify(resultado) } });
-    return { ...(await lerBuscaRastro(usuario.id))!, ok: true };
-  } catch (e) {
-    const mensagem = e instanceof Error ? e.message : String(e);
-    await db.buscaRastro.update({ where: { id: busca.id }, data: { status: "ERRO", mensagem } }).catch(() => null);
-    const estado = await lerBuscaRastro(usuario.id);
-    return estado ? { ...estado, ok: false, mensagem } : { ok: false, mensagem };
-  }
+  after(() => executarBuscaRastro(busca.id, modo, termo, cidade, limite, semSite));
+  return { ...(await lerBuscaRastro(usuario.id))!, ok: true };
 }
 
 export async function obterBuscaRastro(): Promise<EstadoBuscaRastro | null> {
