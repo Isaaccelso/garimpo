@@ -1,13 +1,16 @@
 import Link from "next/link";
 
 import { BuscaRastro } from "@/components/busca-rastro";
+import { lerBuscaRastro } from "@/lib/busca-rastro";
 import { ativo } from "@/lib/config";
 import { db } from "@/lib/db";
+import { exigirUsuario } from "@/lib/sessao";
 
 export const metadata = { title: "Rastro" };
 
 export default async function Rastro() {
-  const [cfg, achados] = await Promise.all([ativo("rastro"), db.negocio.count({ where: { origem: "rastro" } })]);
+  const usuario = await exigirUsuario();
+  const [cfg, achados, busca] = await Promise.all([ativo("rastro"), db.negocio.count({ where: { origem: "rastro" } }), lerBuscaRastro(usuario.id)]);
   return (
     <>
       <header className="mb-8 max-w-[720px]">
@@ -27,7 +30,7 @@ export default async function Rastro() {
           .
         </div>
       )}
-      <BuscaRastro />
+      <BuscaRastro buscaInicial={busca} />
     </>
   );
 }
