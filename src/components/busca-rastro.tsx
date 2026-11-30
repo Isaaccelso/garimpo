@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, Globe, MapPin, Phone, Search, Star } from "lucide-react";
+import { Check, Globe, MapPin, Phone, Search, Star, X } from "lucide-react";
 import Link from "next/link";
 import { useActionState, useEffect, useState, useTransition } from "react";
 import { useFormStatus } from "react-dom";
@@ -23,20 +23,22 @@ function Buscar({ bloqueada }: { bloqueada: boolean }) {
   );
 }
 
-function Andamento({ busca, enviando }: { busca: EstadoBuscaRastro | null; enviando: boolean }) {
+function Andamento({ busca, enviando, avisoFechado, dispensarAviso }: { busca: EstadoBuscaRastro | null; enviando: boolean; avisoFechado: boolean; dispensarAviso: () => void }) {
   if (!busca && !enviando) return null;
+  if (busca?.status === "ERRO" && avisoFechado) return null;
   const rodando = enviando || busca?.status === "FILA" || busca?.status === "BUSCANDO";
   const tempo = busca ? Math.max(1, Math.floor((Date.now() - new Date(busca.iniciadoEm).getTime()) / 1000)) : 0;
   return (
     <div className="entra mt-8" aria-live="polite">
       <div className="caixa hachura flex items-center gap-5 p-5" role={busca?.status === "ERRO" ? "alert" : undefined}>
         <Mascote tamanho={72} estado={rodando ? "working" : busca?.status === "CONCLUIDA" ? "done" : "blocked"} humor={busca?.status === "CONCLUIDA" ? "happy" : "neutral"} />
-        <div>
+        <div className="min-w-0 flex-1">
           <p className="display text-[18px]">{rodando ? busca?.status === "FILA" ? "A busca está na fila…" : "Garimpando no Google Maps…" : busca?.status === "CONCLUIDA" ? "Busca concluída" : "A busca foi interrompida"}</p>
           <p className="mt-1 text-[14px] text-tinta-3">
             {rodando ? `${busca?.termo ?? "Sua busca"} · ${busca?.cidade ?? ""}${tempo ? ` · há ${tempo < 60 ? `${tempo} s` : `${Math.floor(tempo / 60)} min`}` : ""}. Pode atualizar a página; vamos manter o andamento aqui.` : busca?.mensagem ?? "O Rastro não respondeu. Tente novamente."}
           </p>
         </div>
+        {busca?.status === "ERRO" && <button type="button" onClick={dispensarAviso} aria-label="Fechar aviso" title="Fechar aviso" className="rounded-full p-2 text-tinta-3 hover:bg-rebaixo hover:text-tinta"><X className="h-4 w-4" /></button>}
       </div>
       {rodando && <div className="mt-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
         {[0, 1, 2].map((i) => (
@@ -57,6 +59,25 @@ export function BuscaRastro({ buscaInicial }: { buscaInicial: EstadoBuscaRastro 
   const [semSite, setSemSite] = useState(buscaInicial?.semSite ?? false);
   const busca = enviando ? monitorada ?? (estado && "id" in estado ? estado : null) : estado && "id" in estado ? estado : monitorada;
   const ativa = enviando || busca?.status === "FILA" || busca?.status === "BUSCANDO";
+  const chaveAviso = busca?.status === "ERRO" ? `garimpo:rastro-aviso:${busca.id}:${busca.atualizadoEm}` : null;
+  const [avisoFechado, setAvisoFechado] = useState(false);
+
+  useEffect(() => {
+    if (!chaveAviso) {
+      setAvisoFechado(false);
+      return;
+    }
+    try { setAvisoFechado(window.localStorage.getItem(chaveAviso) === "1"); }
+    catch { setAvisoFechado(false); }
+  }, [chaveAviso]);
+
+  const dispensarAviso = () => {
+    if (chaveAviso) {
+      try { window.localStorage.setItem(chaveAviso, "1"); }
+      catch { /* o aviso ainda pode ser fechado nesta tela */ }
+    }
+    setAvisoFechado(true);
+  };
 
   useEffect(() => {
     if (!ativa) return;
@@ -143,15 +164,16 @@ export function BuscaRastro({ buscaInicial }: { buscaInicial: EstadoBuscaRastro 
         </div>
       )}
       {estado && !("id" in estado) && estado.mensagem && <p className="mt-5 text-[14px] text-erro">{estado.mensagem}</p>}
-      <Andamento busca={busca} enviando={enviando} />
+      <Andamento busca={busca} enviando={enviando} avisoFechado={avisoFechado} dispensarAviso={dispensarAviso} />
       {busca?.lugares && busca.lugares.length > 0 && (
         <>
-          <p className="mb-4 mt-10 text-[14px] text-tinta-3">
+          {busca.resultadosAnteriores && <p className="mb-2 mt-8 text-[13px] text-tinta-3">Resultados anteriores preservados</p>}
+          <p className={`mb-4 text-[14px] text-tinta-3 ${busca.resultadosAnteriores ? "mt-0" : "mt-10"}`}>
             <b className="font-semibold text-tinta">{busca.lugares.length}</b> {busca.lugares.length === 1 ? "lugar encontrado" : "lugares encontrados"} · {busca.lugares.filter((l) => !l.site).length} sem site
           </p>
           <ul className="escalonado grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
             {busca.lugares.map((l) => (
-              <Cartao key={l.placeId ?? l.nome} lugar={l} cidade={busca.cidade} />
+              <Cartao key={`${l.placeId ?? l.nome}:${l.cidade}`} lugar={l} cidade={l.cidade} />
             ))}
           </ul>
         </>
