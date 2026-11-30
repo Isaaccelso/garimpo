@@ -59,8 +59,11 @@ export async function integracao(g: GrupoId, p: string): Promise<Valores | null>
 
 /** Provedor ativo e os valores dele; null quando nada está ligado. */
 export async function ativo(g: GrupoId): Promise<{ id: string; valores: Valores } | null> {
-  const padrao = GRUPOS.find((x) => x.id === g)!.multiplo ? (g === "whatsapp" && process.env.WHATSAPP_TOKEN ? "baileys" : g === "voz" && process.env.VOZ_TOKEN ? "local" : null) : GRUPOS.find((x) => x.id === g)!.provedores[0].id;
-  const id = (await lerBruto(`ativo.${g}`)) ?? padrao;
+  const grupo = GRUPOS.find((x) => x.id === g)!;
+  const padrao = grupo.multiplo ? (g === "whatsapp" && process.env.WHATSAPP_TOKEN ? "baileys" : g === "voz" && process.env.VOZ_TOKEN ? "local" : null) : grupo.provedores[0].id;
+  // Keep older installs on Resend when they predate the explicit active-provider setting.
+  const legadoEmail = g === "email" && await lerBruto("integracao.email.resend") ? "resend" : null;
+  const id = (await lerBruto(`ativo.${g}`)) ?? padrao ?? legadoEmail;
   if (!id) return null;
   const valores = await integracao(g, id);
   return valores ? { id, valores } : null;
@@ -107,6 +110,7 @@ export async function resumoIntegracoes() {
   for (const g of GRUPOS) {
     r[g.id] = { ativo: ativos.find((a) => a.chave === `ativo.${g.id}`)?.valor ?? null, provedores: {} };
     if (!g.multiplo && linhas.some((l) => l.chave === `integracao.${g.id}.${g.provedores[0].id}`)) r[g.id].ativo = g.provedores[0].id;
+    if (g.id === "email" && !r[g.id].ativo && linhas.some((l) => l.chave === "integracao.email.resend")) r[g.id].ativo = "resend";
   }
   for (const [g, p] of [["rastro", "rastro"], ["whatsapp", "baileys"], ["voz", "local"]] as [GrupoId, string][]) {
     const amb = doAmbiente(g, p);

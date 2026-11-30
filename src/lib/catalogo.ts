@@ -176,7 +176,7 @@ export const GRUPOS: Grupo[] = [
     id: "email",
     nome: "E-mail",
     pergunta: "Por onde sai o e-mail de recuperar senha?",
-    multiplo: false,
+    multiplo: true,
     provedores: [
       {
         id: "resend",
@@ -186,6 +186,17 @@ export const GRUPOS: Grupo[] = [
         campos: [
           { id: "apiKey", rotulo: "API key", secreto: true, exemplo: "re_…" },
           { id: "remetente", rotulo: "Remetente", tipo: "email", exemplo: "Garimpo <avisos@seudominio.com>", dica: "Domínio verificado no Resend. Para testar: onboarding@resend.dev" },
+        ],
+      },
+      {
+        id: "millionsend",
+        nome: "MillionSend",
+        resumo: "Envia os e-mails de recuperar senha e os avisos de pagamento pelo MillionSend Cloud ou pela sua própria instância.",
+        ondePegar: { texto: "MillionSend → API keys", link: "https://millionsend.com" },
+        campos: [
+          { id: "apiKey", rotulo: "API key", secreto: true, exemplo: "ms_…" },
+          { id: "remetente", rotulo: "Remetente", tipo: "email", exemplo: "Garimpo <avisos@seudominio.com>", dica: "Use um endereço de um domínio verificado no MillionSend." },
+          { id: "baseUrl", rotulo: "Endereço da API", tipo: "url", exemplo: "https://api.millionsend.com", opcional: true, dica: "Deixe vazio para usar o MillionSend Cloud. Para uma instalação própria, informe a URL da API." },
         ],
       },
     ],
