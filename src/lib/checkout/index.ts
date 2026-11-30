@@ -177,6 +177,54 @@ async function conferirAsaas(v: Valores, linkId: string | null): Promise<boolean
   return (d.data ?? []).some((p) => ["RECEIVED", "CONFIRMED", "RECEIVED_IN_CASH"].includes(p.status ?? ""));
 }
 
+// ------------------------------------------------------------ Vendria
+
+const API_VENDRIA = "https://vendria.com.br/api/v1";
+
+async function criarVendria(v: Valores, c: NovaCobranca, token: string, base: string): Promise<Criado> {
+  const expiraEm = new Date(Date.now() + (c.validadeDias ?? 7) * 86_400_000).toISOString();
+  const r = await fetch(`${API_VENDRIA}/orders`, {
+    method: "POST",
+    headers: { authorization: `Bearer ${String(v.apiKey)}`, accept: "application/json", "content-type": "application/json" },
+    body: JSON.stringify({
+      totalInCents: c.valor,
+      currency: "BRL",
+      description: [c.titulo, c.descricao].filter(Boolean).join(" — ").slice(0, 500),
+      reference: token,
+      buyer: c.email ? { email: c.email, name: c.nomeCliente ?? undefined } : undefined,
+      allowedPaymentMethods: ["PIX", "CARD"],
+      successUrl: `${base}/pagar/${token}`,
+      cancelUrl: `${base}/pagar/${token}`,
+      expiresAt: expiraEm,
+    }),
+    signal: AbortSignal.timeout(15_000),
+  });
+  const resposta = await json<{ data: { id: string; checkoutUrl: string } }>(r, "Vendria");
+  return { externoId: resposta.data.id, urlPagamento: resposta.data.checkoutUrl, pixCopiaCola: null };
+}
+
+async function conferirVendria(v: Valores, cobranca: { externoId: string | null; token: string; valor: number }): Promise<boolean> {
+  if (!cobranca.externoId) return false;
+  const r = await fetch(`${API_VENDRIA}/orders/${encodeURIComponent(cobranca.externoId)}`, {
+    headers: { authorization: `Bearer ${String(v.apiKey)}`, accept: "application/json" },
+    signal: AbortSignal.timeout(10_000),
+    cache: "no-store",
+  });
+  if (!r.ok) return false;
+  const resposta = (await r.json()) as { data?: { id?: string; status?: string; reference?: string; totalInCents?: number; currency?: string } };
+  const pedido = resposta.data;
+  return pedido?.id === cobranca.externoId && pedido.reference === cobranca.token && pedido.totalInCents === cobranca.valor && pedido.currency === "BRL" && pedido.status === "PAID";
+}
+
+/** Vendria assina o corpo bruto como HMAC-SHA256 em base64url. */
+export function assinaturaVendriaValida(segredo: string, cabecalho: string | null, webhookId: string | null, timestamp: string | null, corpo: string) {
+  if (!cabecalho || !webhookId || !timestamp || !/^\d+$/.test(timestamp)) return false;
+  const instante = Number(timestamp);
+  if (!Number.isSafeInteger(instante) || Math.abs(Date.now() / 1000 - instante) > 300) return false;
+  const esperado = `v1,${createHmac("sha256", segredo).update(`${webhookId}.${timestamp}.${corpo}`).digest("base64url")}`;
+  return cabecalho.split(" ").some((assinatura) => iguais(assinatura.trim(), esperado));
+}
+
 // ------------------------------------------------------------ comum
 
 export async function criarCobranca(c: NovaCobranca, req?: Request) {
@@ -189,6 +237,7 @@ export async function criarCobranca(c: NovaCobranca, req?: Request) {
   if (a.id === "mercadopago") criado = await criarMercadoPago(a.valores, c, token, base);
   else if (a.id === "stripe") criado = await criarStripe(a.valores, c, token, base);
   else if (a.id === "asaas") criado = await criarAsaas(a.valores, c, token, base);
+  else if (a.id === "vendria") criado = await criarVendria(a.valores, c, token, base);
   else if (a.id === "pix_manual")
     criado = { externoId: null, urlPagamento: null, pixCopiaCola: pixCopiaCola({ chave: String(a.valores.chave), nome: String(a.valores.nome), cidade: String(a.valores.cidade), valorCentavos: c.valor, txid: token }) };
   else throw new Error("Checkout desconhecido.");
@@ -225,6 +274,7 @@ export async function conferirPagamento(cobrancaId: string, pista?: { pagamentoI
     if (c.provedor === "mercadopago") pago = await conferirMercadoPago(v, c.token, pista?.pagamentoId);
     else if (c.provedor === "stripe") pago = await conferirStripe(v, c.externoId);
     else if (c.provedor === "asaas") pago = await conferirAsaas(v, c.externoId);
+    else if (c.provedor === "vendria") pago = await conferirVendria(v, c);
   } catch {
     pago = false;
   }
