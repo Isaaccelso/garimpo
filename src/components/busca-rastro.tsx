@@ -2,54 +2,79 @@
 
 import { Check, Globe, MapPin, Phone, Search, Star } from "lucide-react";
 import Link from "next/link";
-import { useActionState, useState, useTransition } from "react";
+import { useActionState, useEffect, useState, useTransition } from "react";
 import { useFormStatus } from "react-dom";
 
 import { adicionarLugar, buscarNoRastro } from "@/acoes/operacao";
 import { CampoCidade } from "@/components/campo-cidade";
 import { Mascote } from "@/components/mascote";
+import type { EstadoBuscaRastro } from "@/lib/busca-rastro";
 import type { Lugar } from "@/lib/rastro";
 
 const SUGESTOES = ["barbearia", "clínica de estética", "pet shop", "dentista", "advogado", "nutricionista", "academia", "restaurante"];
 
-function Buscar() {
+function Buscar({ bloqueada }: { bloqueada: boolean }) {
   const { pending } = useFormStatus();
   return (
-    <button type="submit" disabled={pending} className="btn btn-acao btn-lg h-12 shrink-0 px-6">
+    <button type="submit" disabled={pending || bloqueada} className="btn btn-acao btn-lg h-12 shrink-0 px-6">
       <Search className="h-4 w-4" />
-      {pending ? "Garimpando…" : "Buscar"}
+      {pending || bloqueada ? "Garimpando…" : "Buscar"}
     </button>
   );
 }
 
-function Carregando() {
-  const { pending } = useFormStatus();
-  if (!pending) return null;
+function Andamento({ busca, enviando }: { busca: EstadoBuscaRastro | null; enviando: boolean }) {
+  if (!busca && !enviando) return null;
+  const rodando = enviando || busca?.status === "FILA" || busca?.status === "BUSCANDO";
+  const tempo = busca ? Math.max(1, Math.floor((Date.now() - new Date(busca.iniciadoEm).getTime()) / 1000)) : 0;
   return (
     <div className="entra mt-8" aria-live="polite">
-      <div className="caixa hachura flex items-center gap-5 p-5">
-        <Mascote tamanho={72} estado="working" />
+      <div className="caixa hachura flex items-center gap-5 p-5" role={busca?.status === "ERRO" ? "alert" : undefined}>
+        <Mascote tamanho={72} estado={rodando ? "working" : busca?.status === "CONCLUIDA" ? "done" : "blocked"} humor={busca?.status === "CONCLUIDA" ? "happy" : "neutral"} />
         <div>
-          <p className="display text-[18px]">Garimpando no Google Maps…</p>
-          <p className="mt-1 text-[14px] text-tinta-3">O Rastro percorre o Maps como uma pessoa faria, um lugar por vez. Leva de 20 s a 1 min.</p>
+          <p className="display text-[18px]">{rodando ? busca?.status === "FILA" ? "A busca está na fila…" : "Garimpando no Google Maps…" : busca?.status === "CONCLUIDA" ? "Busca concluída" : "A busca foi interrompida"}</p>
+          <p className="mt-1 text-[14px] text-tinta-3">
+            {rodando ? `${busca?.termo ?? "Sua busca"} · ${busca?.cidade ?? ""}${tempo ? ` · há ${tempo < 60 ? `${tempo} s` : `${Math.floor(tempo / 60)} min`}` : ""}. Pode atualizar a página; vamos manter o andamento aqui.` : busca?.mensagem ?? "O Rastro não respondeu. Tente novamente."}
+          </p>
         </div>
       </div>
-      <div className="mt-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+      {rodando && <div className="mt-4 grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
         {[0, 1, 2].map((i) => (
           <div key={i} className="caixa h-[200px] animate-pulse bg-rebaixo/60" style={{ animationDelay: `${i * 150}ms` }} />
         ))}
-      </div>
+      </div>}
     </div>
   );
 }
 
-export function BuscaRastro() {
-  const [estado, buscar] = useActionState(buscarNoRastro, null);
-  const [modo, setModo] = useState<"tipo" | "nome">("tipo");
-  const [cidade, setCidade] = useState("");
-  const [termo, setTermo] = useState("");
-  const [limite, setLimite] = useState("5");
-  const [semSite, setSemSite] = useState(false);
+export function BuscaRastro({ buscaInicial }: { buscaInicial: EstadoBuscaRastro | null }) {
+  const [estado, buscar, enviando] = useActionState(buscarNoRastro, null);
+  const [monitorada, setMonitorada] = useState<EstadoBuscaRastro | null>(buscaInicial);
+  const [modo, setModo] = useState<"tipo" | "nome">(buscaInicial?.modo ?? "tipo");
+  const [cidade, setCidade] = useState(buscaInicial?.cidade ?? "");
+  const [termo, setTermo] = useState(buscaInicial?.termo ?? "");
+  const [limite, setLimite] = useState(String(buscaInicial?.limite ?? 5));
+  const [semSite, setSemSite] = useState(buscaInicial?.semSite ?? false);
+  const busca = enviando ? monitorada ?? (estado && "id" in estado ? estado : null) : estado && "id" in estado ? estado : monitorada;
+  const ativa = enviando || busca?.status === "FILA" || busca?.status === "BUSCANDO";
+
+  useEffect(() => {
+    if (!ativa) return;
+    let viva = true;
+    let timer: ReturnType<typeof setTimeout>;
+    const consultar = async () => {
+      try {
+        const resposta = await fetch("/api/rastro/busca", { cache: "no-store" });
+        if (resposta.ok) {
+          const dados = (await resposta.json()) as { busca: EstadoBuscaRastro | null };
+          if (viva && dados.busca) setMonitorada(dados.busca);
+        }
+      } catch { /* a próxima consulta recupera uma falha momentânea */ }
+      if (viva) timer = setTimeout(consultar, 1800);
+    };
+    void consultar();
+    return () => { viva = false; clearTimeout(timer); };
+  }, [ativa]);
   return (
     <form action={buscar}>
       <div className="caixa p-2">
@@ -66,7 +91,7 @@ export function BuscaRastro() {
             <MapPin className="h-5 w-5 shrink-0 text-tinta-3" />
             <CampoCidade valor={cidade} aoMudar={setCidade} required placeholder="Cidade (todas do Brasil)" className="h-12 w-full bg-transparent text-[16px] outline-none placeholder:text-tinta-3" />
           </label>
-          <Buscar />
+          <Buscar bloqueada={ativa && !enviando} />
         </div>
       </div>
       <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-3">
@@ -108,7 +133,7 @@ export function BuscaRastro() {
           </div>
         )}
       </div>
-      {!estado?.lugares?.length && (
+      {!busca?.lugares?.length && (
         <div className="mt-6 flex flex-wrap gap-2">
           {SUGESTOES.map((s) => (
             <button key={s} type="button" onClick={() => setTermo(s)} className="rounded-full border border-dashed border-linha-forte px-3.5 py-1.5 text-[13px] text-tinta-2 hover:border-acao hover:text-acao">
@@ -117,16 +142,16 @@ export function BuscaRastro() {
           ))}
         </div>
       )}
-      {estado?.mensagem && <p className={`mt-5 text-[14px] ${estado.ok ? "text-tinta-2" : "text-erro"}`}>{estado.mensagem}</p>}
-      <Carregando />
-      {estado?.lugares && estado.lugares.length > 0 && (
+      {estado && !("id" in estado) && estado.mensagem && <p className="mt-5 text-[14px] text-erro">{estado.mensagem}</p>}
+      <Andamento busca={busca} enviando={enviando} />
+      {busca?.lugares && busca.lugares.length > 0 && (
         <>
           <p className="mb-4 mt-10 text-[14px] text-tinta-3">
-            <b className="font-semibold text-tinta">{estado.lugares.length}</b> {estado.lugares.length === 1 ? "lugar encontrado" : "lugares encontrados"} · {estado.lugares.filter((l) => !l.site).length} sem site
+            <b className="font-semibold text-tinta">{busca.lugares.length}</b> {busca.lugares.length === 1 ? "lugar encontrado" : "lugares encontrados"} · {busca.lugares.filter((l) => !l.site).length} sem site
           </p>
           <ul className="escalonado grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-            {estado.lugares.map((l) => (
-              <Cartao key={l.placeId ?? l.nome} lugar={l} cidade={cidade} />
+            {busca.lugares.map((l) => (
+              <Cartao key={l.placeId ?? l.nome} lugar={l} cidade={busca.cidade} />
             ))}
           </ul>
         </>

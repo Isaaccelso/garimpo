@@ -22,6 +22,28 @@ model Usuario {
   versaoSessao Int      @default(1)
   criadoEm     DateTime @default(now())
   tokens       TokenSenha[]
+  buscaRastro  BuscaRastro?
+}
+
+/// Última busca do Rastro do usuário, preservada para retomar a tela após recarregar.
+model BuscaRastro {
+  id         String   @id @default(cuid())
+  usuarioId  String   @unique
+  usuario    Usuario  @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+  modo       String
+  termo      String
+  cidade     String
+  limite     Int
+  semSite    Boolean  @default(false)
+  /// FILA | BUSCANDO | CONCLUIDA | ERRO
+  status     String   @default("FILA")
+  mensagem  String?
+  /// Resultados serializados para manter compatibilidade entre SQLite e Postgres.
+  lugares    String   @default("[]")
+  criadoEm   DateTime @default(now())
+  atualizadoEm DateTime @updatedAt
+
+  @@index([status, atualizadoEm])
 }
 
 /// Link de "esqueci a senha" (só o hash fica guardado).

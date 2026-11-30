@@ -9,6 +9,7 @@ import { confirmarPagamento, criarCobranca } from "@/lib/checkout";
 import { salvarConversa } from "@/lib/config";
 import { EnvioBloqueado, enviarMensagem } from "@/lib/conversa";
 import { db } from "@/lib/db";
+import { lerBuscaRastro, type EstadoBuscaRastro } from "@/lib/busca-rastro";
 import { ehEtapa, ehMotivo } from "@/lib/etapas";
 import { criarNegocio, moverEtapa, registrarEvento } from "@/lib/negocios";
 import { gerarPrevia } from "@/lib/previas";
@@ -26,18 +27,26 @@ const falha = (e: unknown): Resultado => ({ ok: false, mensagem: e instanceof Er
 
 // ------------------------------------------------------------ Rastro
 
-export type ResultadoBusca = { ok: boolean; mensagem?: string; lugares?: (Lugar & { jaTem: boolean })[] } | null;
+export type ResultadoBusca = (EstadoBuscaRastro & { ok: boolean }) | { ok: boolean; mensagem?: string } | null;
 
 export async function buscarNoRastro(_: ResultadoBusca, f: FormData): Promise<ResultadoBusca> {
-  await exigirUsuario();
+  const usuario = await exigirUsuario();
   const modo = texto(f, "modo");
   const cidade = texto(f, "cidade");
   const termo = texto(f, "termo");
   if (termo.length < 2 || cidade.length < 2) return { ok: false, mensagem: "Diga o que buscar e a cidade." };
+  const semSite = f.get("semSite") === "1";
+  const limite = Math.min(20, Math.max(1, Number(texto(f, "limite")) || 5));
+  const atual = await lerBuscaRastro(usuario.id);
+  if (atual && (atual.status === "FILA" || atual.status === "BUSCANDO")) return { ...atual, ok: true };
+  const busca = await db.buscaRastro.upsert({
+    where: { usuarioId: usuario.id },
+    create: { usuarioId: usuario.id, modo: modo === "nome" ? "nome" : "tipo", termo, cidade, limite, semSite, status: "FILA", mensagem: null, lugares: "[]", criadoEm: new Date() },
+    update: { modo: modo === "nome" ? "nome" : "tipo", termo, cidade, limite, semSite, status: "FILA", mensagem: null, lugares: "[]", criadoEm: new Date() },
+  });
   try {
+    await db.buscaRastro.update({ where: { id: busca.id }, data: { status: "BUSCANDO" } });
     let lugares: Lugar[];
-    const semSite = f.get("semSite") === "1";
-    const limite = Math.min(20, Math.max(1, Number(texto(f, "limite")) || 5));
     if (modo === "nome") lugares = await buscarPorNome(termo, cidade);
     else {
       const ja = await db.negocio.findMany({ where: { placeId: { not: null }, cidade }, select: { placeId: true }, take: 20, orderBy: { criadoEm: "desc" } });
@@ -46,13 +55,28 @@ export async function buscarNoRastro(_: ResultadoBusca, f: FormData): Promise<Re
     }
     const total = lugares.length;
     if (semSite) lugares = lugares.filter((l) => !l.site).slice(0, limite);
-    if (semSite && !lugares.length) return { ok: true, mensagem: `Os ${total} lugares encontrados já têm site. Tente outra cidade ou outro termo.` };
+    if (semSite && !lugares.length) {
+      const mensagem = `Os ${total} lugares encontrados já têm site. Tente outra cidade ou outro termo.`;
+      const salvo = await db.buscaRastro.update({ where: { id: busca.id }, data: { status: "CONCLUIDA", mensagem, lugares: "[]" } });
+      return { ...(await lerBuscaRastro(usuario.id))!, ok: true, mensagem, atualizadoEm: salvo.atualizadoEm.toISOString() };
+    }
     const ids = lugares.map((l) => l.placeId).filter(Boolean) as string[];
     const existentes = new Set((await db.negocio.findMany({ where: { placeId: { in: ids } }, select: { placeId: true } })).map((x) => x.placeId));
-    return { ok: true, mensagem: lugares.length ? undefined : "Nada encontrado. Tente outro termo ou cidade.", lugares: lugares.map((l) => ({ ...l, jaTem: !!l.placeId && existentes.has(l.placeId) })) };
+    const resultado = lugares.map((l) => ({ ...l, jaTem: !!l.placeId && existentes.has(l.placeId) }));
+    const mensagem = lugares.length ? null : "Nada encontrado. Tente outro termo ou cidade.";
+    await db.buscaRastro.update({ where: { id: busca.id }, data: { status: "CONCLUIDA", mensagem, lugares: JSON.stringify(resultado) } });
+    return { ...(await lerBuscaRastro(usuario.id))!, ok: true };
   } catch (e) {
-    return { ok: false, mensagem: e instanceof Error ? e.message : String(e) };
+    const mensagem = e instanceof Error ? e.message : String(e);
+    await db.buscaRastro.update({ where: { id: busca.id }, data: { status: "ERRO", mensagem } }).catch(() => null);
+    const estado = await lerBuscaRastro(usuario.id);
+    return estado ? { ...estado, ok: false, mensagem } : { ok: false, mensagem };
   }
+}
+
+export async function obterBuscaRastro(): Promise<EstadoBuscaRastro | null> {
+  const usuario = await exigirUsuario();
+  return lerBuscaRastro(usuario.id);
 }
 
 export async function adicionarLugar(lugar: Lugar, cidade: string): Promise<Resultado> {

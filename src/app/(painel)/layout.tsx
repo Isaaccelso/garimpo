@@ -15,10 +15,17 @@ async function sair() {
 
 export default async function LayoutPainel({ children }: { children: React.ReactNode }) {
   const usuario = await exigirUsuario();
-  const [geral, resumo, naoLidas] = await Promise.all([
+  const [geral, resumo, naoLidas, buscasRastroAtivas] = await Promise.all([
     configGeral(),
     resumoIntegracoes(),
     db.negocio.count({ where: { etapa: "RESPONDEU", conversaPausada: false } }),
+    (async () => {
+      await db.buscaRastro.updateMany({
+        where: { status: { in: ["FILA", "BUSCANDO"] }, atualizadoEm: { lt: new Date(Date.now() - 180_000) } },
+        data: { status: "ERRO", mensagem: "A busca foi interrompida antes de terminar. Você pode iniciar outra." },
+      });
+      return db.buscaRastro.count({ where: { status: { in: ["FILA", "BUSCANDO"] } } });
+    })(),
   ]);
   const grupos = [
     {
@@ -26,7 +33,7 @@ export default async function LayoutPainel({ children }: { children: React.React
       itens: [
         { href: "/", nome: "Visão geral", icone: "visao" as const },
         { href: "/esteira", nome: "Esteira", icone: "esteira" as const },
-        { href: "/rastro", nome: "Rastro", icone: "rastro" as const },
+        { href: "/rastro", nome: "Rastro", conta: buscasRastroAtivas, icone: "rastro" as const },
         { href: "/conversas", nome: "Conversas", conta: naoLidas, icone: "conversas" as const },
         { href: "/travas", nome: "Travas", icone: "escudo" as const },
       ],
