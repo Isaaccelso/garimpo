@@ -54,15 +54,16 @@ let lastFinishedAt = 0;
 let pauseMs = 0;
 const sleep = (ms: number) => new Promise(resolve => setTimeout(resolve, ms));
 
-function enqueue<T>(job: (isCancelled: () => boolean) => Promise<T>): Promise<T> {
-  return new Promise<T>((resolve, reject) => {
+function enqueue<T>(job: (isCancelled: () => boolean) => Promise<T>): Promise<{ resultado: T; parcial: boolean }> {
+  return new Promise<{ resultado: T; parcial: boolean }>((resolve, reject) => {
     const run = async () => {
       const wait = lastFinishedAt + pauseMs - Date.now();
       if (wait > 0) await sleep(wait);
       let cancelled = false;
-      // O 504 sai na hora; a busca recebe o cancelamento e a fila continua presa até ela terminar de fato.
-      const timer = setTimeout(() => { cancelled = true; reject(new HttpError(504, { motivo: "timeout" })); }, SEARCH_TIMEOUT_MS);
-      try { resolve(await job(() => cancelled)); }
+      let parcial = false;
+      // Para de coletar no prazo, mas deixa a página atual terminar para devolver os dados já reunidos.
+      const timer = setTimeout(() => { cancelled = true; parcial = true; }, SEARCH_TIMEOUT_MS);
+      try { resolve({ resultado: await job(() => cancelled), parcial }); }
       catch (error) { reject(error); }
       finally {
         clearTimeout(timer);
@@ -121,8 +122,8 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse) {
   if (req.method === "POST" && url.pathname === "/buscar") {
     const { nome, cidade } = parse(buscarSchema, await readJson(req));
     takeRateSlot();
-    const leads = await enqueue(isCancelled => runSearch(nome, cidade, Math.min(5, MAX_RESULTS), isCancelled));
-    return send(res, 200, { lugares: leads.slice(0, 5).map(toLugar) });
+    const { resultado: leads, parcial } = await enqueue(isCancelled => runSearch(nome, cidade, Math.min(5, MAX_RESULTS), isCancelled));
+    return send(res, 200, { lugares: leads.slice(0, 5).map(toLugar), parcial });
   }
 
   if (req.method === "POST" && url.pathname === "/vizinhos") {
@@ -130,9 +131,9 @@ async function handle(req: http.IncomingMessage, res: http.ServerResponse) {
     const excluded = new Set((Array.isArray(excluir) ? excluir : excluir ? [excluir] : []).filter(Boolean));
     takeRateSlot();
     // Busca alguns a mais para compensar os excluídos (por placeId ou link do Maps).
-    const leads = await enqueue(isCancelled => runSearch(tipo, cidade, limite + excluded.size, isCancelled));
+    const { resultado: leads, parcial } = await enqueue(isCancelled => runSearch(tipo, cidade, limite + excluded.size, isCancelled));
     const lugares = leads.map(toLugar).filter(l => !(l.placeId && excluded.has(l.placeId)) && !(l.linkMaps && excluded.has(l.linkMaps))).slice(0, limite);
-    return send(res, 200, { lugares });
+    return send(res, 200, { lugares, parcial });
   }
 
   return send(res, 404, { motivo: "rota_inexistente" });

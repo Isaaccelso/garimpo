@@ -19,7 +19,7 @@ export default async function Rastro() {
         <h1 className="text-[34px] leading-[1.02] sm:text-[44px]">O que vamos garimpar hoje?</h1>
         <p className="mt-3 text-[16px] text-tinta-3">
           O Rastro procura no Google Maps com um navegador de verdade. Sem site, nota alta e celular é o alvo mais quente.
-          {achados > 0 && <> Já trouxe <b className="font-semibold text-tinta">{achados}</b> para a esteira.</>}
+          {achados > 0 && <> Já trouxe <b className="font-semibold text-tinta">{achados}</b> para a esteira. <Link href="/esteira" className="link">Ver negócios.</Link></>}
         </p>
       </header>
       {!cfg && (

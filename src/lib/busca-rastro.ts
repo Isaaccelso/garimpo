@@ -13,7 +13,8 @@ export type EstadoBuscaRastro = {
   semSite: boolean;
   status: StatusBuscaRastro;
   mensagem: string | null;
-  lugares: (Lugar & { jaTem: boolean })[];
+  lugares: (Lugar & { jaTem: boolean; cidade: string })[];
+  resultadosAnteriores: boolean;
   iniciadoEm: string;
   atualizadoEm: string;
 };
@@ -29,10 +30,15 @@ export async function lerBuscaRastro(usuarioId: string): Promise<EstadoBuscaRast
       data: { status: "ERRO", mensagem: "A busca foi interrompida antes de terminar. Você pode iniciar outra." },
     });
   }
-  let lugares: (Lugar & { jaTem: boolean })[] = [];
+  let lugares: (Lugar & { jaTem: boolean; cidade: string })[] = [];
   try {
     const decodificado: unknown = JSON.parse(busca.lugares);
-    if (Array.isArray(decodificado)) lugares = decodificado as (Lugar & { jaTem: boolean })[];
+    if (Array.isArray(decodificado)) {
+      lugares = decodificado.map((lugar) => ({
+        ...(lugar as Lugar & { jaTem: boolean; cidade?: string }),
+        cidade: typeof (lugar as { cidade?: unknown }).cidade === "string" ? (lugar as { cidade: string }).cidade : busca.cidade,
+      }));
+    }
   } catch {
     /* registros antigos ou incompletos não impedem a tela de abrir */
   }
@@ -44,8 +50,9 @@ export async function lerBuscaRastro(usuarioId: string): Promise<EstadoBuscaRast
     limite: busca.limite,
     semSite: busca.semSite,
     status: busca.status as StatusBuscaRastro,
-    mensagem: busca.mensagem,
+    mensagem: busca.mensagem?.replace(/^\[RESULTADOS_ANTERIORES\]\s*/, "") ?? null,
     lugares,
+    resultadosAnteriores: busca.mensagem?.startsWith("[RESULTADOS_ANTERIORES]") === true || ((busca.status === "FILA" || busca.status === "BUSCANDO" || busca.status === "ERRO") && lugares.length > 0),
     iniciadoEm: busca.criadoEm.toISOString(),
     atualizadoEm: busca.atualizadoEm.toISOString(),
   };

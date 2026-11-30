@@ -15,6 +15,8 @@ export type Lugar = {
   categoria: string | null;
 };
 
+export type ResultadoRastro = { lugares: Lugar[]; parcial: boolean };
+
 export class RastroErro extends Error {
   constructor(
     readonly motivo: string,
@@ -33,7 +35,7 @@ const EXPLICA: Record<string, string> = {
   nao_autorizado: "Token do Rastro errado. Confira em Conexões → Rastro.",
 };
 
-async function chamar(caminho: string, corpo: unknown): Promise<Lugar[]> {
+async function chamar(caminho: string, corpo: unknown): Promise<ResultadoRastro> {
   const cfg = await ativo("rastro");
   const base = String(cfg?.valores.url || process.env.RASTRO_URL || "").replace(/\/+$/, "");
   const token = String(cfg?.valores.token || process.env.RASTRO_TOKEN || "");
@@ -44,18 +46,18 @@ async function chamar(caminho: string, corpo: unknown): Promise<Lugar[]> {
       method: "POST",
       headers: { "content-type": "application/json", "x-rastro-token": token },
       body: JSON.stringify(corpo),
-      signal: AbortSignal.timeout(150_000),
+      signal: AbortSignal.timeout(165_000),
       cache: "no-store",
     });
   } catch {
     throw new RastroErro("fora_do_ar", `O Rastro não respondeu em ${base}. Ele está rodando? (npm run tudo, ou npm start em servicos/rastro)`, 503);
   }
-  const dados = (await r.json().catch(() => ({}))) as { lugares?: Lugar[]; motivo?: string; detalhe?: string };
+  const dados = (await r.json().catch(() => ({}))) as { lugares?: Lugar[]; parcial?: boolean; motivo?: string; detalhe?: string };
   if (!r.ok) {
     const motivo = dados.motivo ?? `http_${r.status}`;
     throw new RastroErro(motivo, EXPLICA[motivo] ?? dados.detalhe ?? `O Rastro respondeu ${r.status}.`, r.status === 429 ? 429 : 502);
   }
-  return dados.lugares ?? [];
+  return { lugares: dados.lugares ?? [], parcial: dados.parcial === true };
 }
 
 /** Um negócio pelo nome (ex.: "Marcenaria Tavares", "Campinas"). */
