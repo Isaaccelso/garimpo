@@ -95,7 +95,20 @@ export type NovoNegocio = {
   foto?: string | null;
   observacoes?: string | null;
   origem?: string;
+  siteStatus?: string | null;
+  siteProblemas?: string | null;
+  siteChecklist?: string | null;
+  score?: number | null;
 };
+
+function normalizarInstagram(valor?: string | null) {
+  const texto = valor?.trim();
+  if (!texto) return null;
+  const url = texto.startsWith("@") || !texto.includes("://")
+    ? `https://www.instagram.com/${texto.replace(/^@/, "")}/`
+    : texto;
+  return url.split("?")[0].replace(/\/+$/, "").toLowerCase();
+}
 
 /**
  * Cria o negócio, ou devolve o que já existe com o mesmo placeId ou WhatsApp
@@ -103,10 +116,12 @@ export type NovoNegocio = {
  */
 export async function criarNegocio(dados: NovoNegocio, autor: Autor): Promise<{ negocio: { id: string; nome: string }; novo: boolean }> {
   const whatsapp = normalizarNumero(dados.whatsapp ?? null) ?? (dados.whatsapp ? null : normalizarNumero(dados.telefone ?? null));
+  const instagram = normalizarInstagram(dados.instagram);
   const ou: Prisma.NegocioWhereInput[] = [];
   if (dados.placeId) ou.push({ placeId: dados.placeId });
   const vs = variantes(whatsapp);
   if (vs.length) ou.push({ whatsapp: { in: vs } });
+  if (instagram) ou.push({ instagram });
   if (ou.length) {
     const existe = await db.negocio.findFirst({ where: { OR: ou }, select: { id: true, nome: true } });
     if (existe) return { negocio: existe, novo: false };
@@ -120,7 +135,7 @@ export async function criarNegocio(dados: NovoNegocio, autor: Autor): Promise<{ 
       categoria: dados.categoria ?? null,
       endereco: dados.endereco ?? null,
       site: dados.site ?? null,
-      instagram: dados.instagram ?? null,
+      instagram,
       nota: dados.nota ?? null,
       avaliacoes: dados.avaliacoes ?? null,
       linkMaps: dados.linkMaps ?? null,
@@ -128,6 +143,10 @@ export async function criarNegocio(dados: NovoNegocio, autor: Autor): Promise<{ 
       foto: dados.foto ?? null,
       observacoes: dados.observacoes ?? null,
       origem: dados.origem ?? "manual",
+      siteStatus: dados.siteStatus ?? null,
+      siteProblemas: dados.siteProblemas ?? null,
+      siteChecklist: dados.siteChecklist ?? null,
+      score: dados.score ?? null,
       etapaEm: new Date(),
     },
     select: { id: true, nome: true },

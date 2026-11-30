@@ -76,7 +76,7 @@ export function TelaAcesso({ nomeSistema, titulo, sub, children }: { nomeSistema
                 </div>
               ))}
             </div>
-            <p className="text-[13px] text-tinta-3">Rastro · Prévias · Conversas · Checkout · Skills · Lista negra · API</p>
+            <p className="text-[13px] text-tinta-3">Captura de leads · Prévias · Conversas · Checkout · Skills · Lista negra · API</p>
           </div>
         )}
       </aside>

@@ -156,18 +156,21 @@ export const GRUPOS: Grupo[] = [
   },
   {
     id: "rastro",
-    nome: "Rastro",
-    pergunta: "Onde roda o Rastro, o buscador do Google Maps?",
+    nome: "Captura",
+    pergunta: "Onde roda o serviço de captura de leads?",
     multiplo: false,
     provedores: [
       {
         id: "rastro",
-        nome: "Rastro",
-        resumo: "Busca negócios no Google Maps com um Chromium de verdade. Roda no seu computador ou na VPS (servicos/rastro).",
-        servico: "servicos/rastro",
+        nome: "LeadTrack",
+        resumo: "Captura no Google Maps e Instagram, qualifica sites e importa leads para a esteira. Roda em servicos/captura.",
+        servico: "servicos/captura",
         campos: [
-          { id: "url", rotulo: "Endereço do Rastro", tipo: "url", exemplo: "http://127.0.0.1:4310" },
-          { id: "token", rotulo: "Token do Rastro", secreto: true, dica: "O mesmo RASTRO_TOKEN do servicos/rastro/.env." },
+          { id: "url", rotulo: "Endereço do serviço", tipo: "url", exemplo: "http://127.0.0.1:4310" },
+          { id: "token", rotulo: "Token do serviço", secreto: true, dica: "O mesmo CAPTURA_TOKEN do .env. RASTRO_TOKEN continua aceito como alias em instalações antigas." },
+          { id: "fonte", rotulo: "Fonte padrão do Maps", tipo: "lista", sugestoes: ["scraper", "places"], dica: "Scraper gosom ou Google Places API. Places pode gerar cobrança no projeto Google Cloud." },
+          { id: "placesApiKey", rotulo: "Chave da Google Places API", secreto: true, opcional: true, exemplo: "AIza…", dica: "Ative Places API (New) e a cobrança no Google Cloud. A chave só é usada quando a fonte Places for escolhida." },
+          { id: "proxies", rotulo: "Proxies do scraper", opcional: true, dica: "Opcional. Use o formato aceito pelo google-maps-scraper." },
         ],
       },
     ],

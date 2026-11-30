@@ -23,9 +23,10 @@ model Usuario {
   criadoEm     DateTime @default(now())
   tokens       TokenSenha[]
   buscaRastro  BuscaRastro?
+  capturas     BuscaCaptura[]
 }
 
-/// Última busca do Rastro do usuário, preservada para retomar a tela após recarregar.
+/// Histórico legado do RASTRO anterior. Mantido para preservar buscas já salvas.
 model BuscaRastro {
   id         String   @id @default(cuid())
   usuarioId  String   @unique
@@ -46,6 +47,35 @@ model BuscaRastro {
   @@index([status, atualizadoEm])
 }
 
+/// Histórico persistente das capturas de leads feitas pelo serviço LeadTrack.
+model BuscaCaptura {
+  id              String   @id @default(cuid())
+  usuarioId       String
+  usuario         Usuario  @relation(fields: [usuarioId], references: [id], onDelete: Cascade)
+  canal           String   /// MAPS | INSTAGRAM
+  fonte           String?  /// scraper | places | instagram
+  parametros      String   @default("{}")
+  status          String   @default("FILA") /// FILA | BUSCANDO | CONCLUIDA | ERRO
+  etapa           String?
+  mensagem        String?
+  progressoAtual  Int      @default(0)
+  progressoTotal  Int      @default(0)
+  capturados      Int      @default(0)
+  qualificados    Int      @default(0)
+  importados      Int      @default(0)
+  descartados     Int      @default(0)
+  tentativas      Int      @default(0)
+  resultados      String   @default("[]")
+  heartbeatEm     DateTime?
+  iniciadoEm      DateTime?
+  finalizadoEm    DateTime?
+  criadoEm        DateTime @default(now())
+  atualizadoEm    DateTime @updatedAt
+
+  @@index([usuarioId, criadoEm])
+  @@index([status, criadoEm])
+}
+
 /// Link de "esqueci a senha" (só o hash fica guardado).
 model TokenSenha {
   id        String    @id @default(cuid())
@@ -56,7 +86,7 @@ model TokenSenha {
   usadoEm   DateTime?
 }
 
-/// Todas as configurações (checkout, WhatsApp, Rastro, e-mail...).
+/// Todas as configurações (checkout, WhatsApp, captura, e-mail...).
 /// Valor em JSON; chaves secretas ficam cifradas (AES-256-GCM).
 model Config {
   chave        String   @id
@@ -81,13 +111,20 @@ model Negocio {
   linkMaps           String?
   placeId            String?
   foto               String?
-  /// rastro, manual, api, importacao
+  /// leadtrack, instagram, rastro (legado), manual, api, importacao
   origem             String    @default("manual")
   /// ENCONTRADO | PREVIA_PRONTA | CONTATADO | RESPONDEU | FECHADO | DESCARTADO
   etapa              String    @default("ENCONTRADO")
   etapaEm            DateTime?
   /// Centavos.
   valorFechado       Int?
+  /// Qualificação LeadTrack: sem_site | site_ruim | site_ok.
+  siteStatus         String?
+  siteProblemas      String?
+  /// Checklist JSON {tem, falta} produzido pela análise do site.
+  siteChecklist      String?
+  /// Score de prioridade calculado na captura.
+  score              Int?
   motivoDescarte     String?
   observacoes        String?
   whatsappJid        String?

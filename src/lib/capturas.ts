@@ -1,0 +1,193 @@
+import "server-only";
+
+import { NextResponse } from "next/server";
+import { timingSafeEqual } from "node:crypto";
+import { z } from "zod";
+
+import { db } from "@/lib/db";
+import { ativo } from "@/lib/config";
+import { criarNegocio, registrarEvento } from "@/lib/negocios";
+import { normalizarNumero } from "@/lib/telefone";
+
+export const esquemaNovaCaptura = z.discriminatedUnion("canal", [
+  z.object({ canal: z.literal("MAPS"), fonte: z.enum(["scraper", "places"]).optional(), modo: z.enum(["texto", "mapa"]), queries: z.array(z.string().trim().min(2).max(200)).max(50).optional(), nichos: z.array(z.string().trim().min(2).max(100)).max(15).optional(), areas: z.array(z.object({ lat: z.number().min(-90).max(90), lng: z.number().min(-180).max(180), raio_m: z.number().int().min(500).max(50_000), rotulo: z.string().max(120).optional() })).max(5).optional(), cidade: z.string().trim().max(120).optional(), limite: z.number().int().min(1).max(200).default(30) }),
+  z.object({ canal: z.literal("INSTAGRAM"), postUrl: z.string().url().max(500), nichoAlvo: z.string().trim().max(100).optional(), limite: z.number().int().min(1).max(500).default(200) }),
+]);
+
+export type NovaCaptura = z.infer<typeof esquemaNovaCaptura>;
+
+export function resumirCaptura(captura: { id: string; canal: string; fonte: string | null; parametros: string; status: string; etapa: string | null; mensagem: string | null; progressoAtual: number; progressoTotal: number; capturados: number; qualificados: number; importados: number; descartados: number; resultados: string; criadoEm: Date; atualizadoEm: Date; iniciadoEm: Date | null; finalizadoEm: Date | null }) {
+  let parametros: Record<string, unknown> = {};
+  let resultados: z.infer<typeof esquemaResultado>[] = [];
+  try { parametros = JSON.parse(captura.parametros); } catch { /* registro antigo */ }
+  try { resultados = z.array(esquemaResultado).parse(JSON.parse(captura.resultados)); } catch { /* registro antigo ou inválido */ }
+  return { ...captura, parametros, resultados, criadoEm: captura.criadoEm.toISOString(), atualizadoEm: captura.atualizadoEm.toISOString(), iniciadoEm: captura.iniciadoEm?.toISOString() ?? null, finalizadoEm: captura.finalizadoEm?.toISOString() ?? null };
+}
+
+export async function criarCaptura(usuarioId: string, entrada: NovaCaptura) {
+  const emAndamento = await db.buscaCaptura.findFirst({ where: { usuarioId, status: { in: ["FILA", "BUSCANDO"] } }, orderBy: { criadoEm: "desc" } });
+  if (emAndamento) return { captura: resumirCaptura(emAndamento), jaExistia: true };
+  const provedor = await ativo("rastro");
+  const fonte = entrada.canal === "MAPS" ? entrada.fonte ?? String(provedor?.valores.fonte ?? "scraper") : "instagram";
+  const parametros = { ...entrada };
+  const captura = await db.buscaCaptura.create({
+    data: { usuarioId, canal: entrada.canal, fonte, parametros: JSON.stringify(parametros), status: "FILA", etapa: "aguardando", mensagem: "Aguardando o serviço de captura.", resultados: "[]" },
+  });
+  return { captura: resumirCaptura(captura), jaExistia: false };
+}
+
+type CapturaResumida = ReturnType<typeof resumirCaptura>;
+export function buscarCapturas(usuarioId: string, id: string): Promise<CapturaResumida | null>;
+export function buscarCapturas(usuarioId: string): Promise<CapturaResumida[]>;
+export function buscarCapturas(usuarioId: string, id?: string): Promise<CapturaResumida | CapturaResumida[] | null>;
+export async function buscarCapturas(usuarioId: string, id?: string) {
+  if (id) {
+    const captura = await db.buscaCaptura.findFirst({ where: { id, usuarioId } });
+    return captura ? resumirCaptura(captura) : null;
+  }
+  const lista = await db.buscaCaptura.findMany({ where: { usuarioId }, orderBy: { criadoEm: "desc" }, take: 20 });
+  return lista.map(resumirCaptura);
+}
+
+function resposta(status: number, payload: Record<string, unknown> = {}) {
+  return NextResponse.json(payload, { status, headers: { "cache-control": "no-store" } });
+}
+
+export function autorizadoCaptura(req: Request) {
+  const esperado = process.env.CAPTURA_TOKEN || process.env.RASTRO_TOKEN || "";
+  const recebido = (req.headers.get("authorization") ?? "").replace(/^Bearer\s+/i, "");
+  if (!esperado || esperado.length !== recebido.length) return false;
+  return timingSafeEqual(Buffer.from(esperado), Buffer.from(recebido));
+}
+
+export function naoAutorizadoCaptura() {
+  return resposta(401, { ok: false, mensagem: "Serviço de captura não autorizado." });
+}
+
+export async function reivindicarCaptura() {
+  const agora = new Date();
+  const limite = new Date(agora.getTime() - 30 * 60_000);
+  await db.buscaCaptura.updateMany({
+    where: { status: "BUSCANDO", heartbeatEm: { lt: limite }, tentativas: { lt: 3 } },
+    data: { status: "FILA", etapa: "retomada", mensagem: "Retomada depois de uma interrupção do serviço.", heartbeatEm: null },
+  });
+  await db.buscaCaptura.updateMany({
+    where: { status: "BUSCANDO", heartbeatEm: { lt: limite }, tentativas: { gte: 3 } },
+    data: { status: "ERRO", etapa: "interrompida", mensagem: "O serviço foi interrompido três vezes. Confira a sessão ou a conexão e tente outra busca.", finalizadoEm: agora },
+  });
+  const captura = await db.buscaCaptura.findFirst({ where: { status: "FILA" }, orderBy: { criadoEm: "asc" } });
+  if (!captura) return null;
+  const reivindicada = await db.buscaCaptura.updateMany({ where: { id: captura.id, status: "FILA" }, data: { status: "BUSCANDO", etapa: "iniciando", mensagem: "A captura começou.", iniciadoEm: agora, heartbeatEm: agora, tentativas: { increment: 1 } } });
+  if (!reivindicada.count) return null;
+  const [trabalho, provider] = await Promise.all([
+    db.buscaCaptura.findUniqueOrThrow({ where: { id: captura.id } }),
+    ativo("rastro"),
+  ]);
+  let entrada: Record<string, unknown> = {};
+  try { entrada = JSON.parse(trabalho.parametros); } catch { /* a validação da criação impede isso */ }
+  const config = provider?.valores ?? {};
+  return {
+    id: trabalho.id,
+    canal: trabalho.canal,
+    entrada,
+    config: { fonte: trabalho.fonte ?? config.fonte ?? "scraper", placesApiKey: config.placesApiKey, proxies: config.proxies },
+  };
+}
+
+export async function atualizarProgresso(id: string, dados: Record<string, unknown>) {
+  return db.buscaCaptura.updateMany({ where: { id, status: "BUSCANDO" }, data: {
+    etapa: typeof dados.etapa === "string" ? dados.etapa.slice(0, 80) : undefined,
+    mensagem: typeof dados.mensagem === "string" ? dados.mensagem.slice(0, 500) : undefined,
+    progressoAtual: Number.isFinite(dados.progressoAtual) ? Math.max(0, Math.floor(Number(dados.progressoAtual))) : undefined,
+    progressoTotal: Number.isFinite(dados.progressoTotal) ? Math.max(0, Math.floor(Number(dados.progressoTotal))) : undefined,
+    capturados: Number.isFinite(dados.capturados) ? Math.max(0, Math.floor(Number(dados.capturados))) : undefined,
+    heartbeatEm: new Date(),
+  } });
+}
+
+const esquemaResultado = z.object({
+  nome: z.string().trim().min(1).max(200), telefone: z.string().max(80).nullable().optional(), whatsapp: z.string().max(80).nullable().optional(),
+  cidade: z.string().max(120).nullable().optional(), categoria: z.string().max(120).nullable().optional(), endereco: z.string().max(300).nullable().optional(),
+  site: z.string().max(500).nullable().optional(), instagram: z.string().max(300).nullable().optional(), nota: z.number().nullable().optional(), avaliacoes: z.number().int().nullable().optional(),
+  placeId: z.string().max(250).nullable().optional(), linkMaps: z.string().max(500).nullable().optional(), siteStatus: z.string().max(30).nullable().optional(),
+  siteProblemas: z.string().max(2000).nullable().optional(), siteChecklist: z.unknown().nullable().optional(), score: z.number().int().nullable().optional(),
+  origem: z.string().max(30).optional(), prioridade: z.string().max(20).nullable().optional(), justificativa: z.string().max(1000).nullable().optional(),
+  sugestaoDm: z.string().max(2000).nullable().optional(), seguidores: z.number().int().nullable().optional(), biografia: z.string().max(2000).nullable().optional(), comentarios: z.array(z.string().max(2000)).max(100).optional(),
+});
+
+export async function concluirCaptura(id: string, dados: Record<string, unknown>) {
+  const captura = await db.buscaCaptura.findFirst({ where: { id, status: "BUSCANDO" } });
+  if (!captura) return { achou: false, importados: 0, resultados: [] };
+  const entradas = z.array(esquemaResultado).max(500).parse(dados.resultados ?? []);
+  const autor = { agente: "CAPTURA", agenteNome: "LeadTrack" };
+  const saida: Record<string, unknown>[] = [];
+  let importados = 0;
+  for (const lead of entradas) {
+    if (lead.prioridade === "descartado") continue;
+    const observacoesInstagram = lead.origem === "instagram" ? [
+      lead.biografia ? `Bio: ${lead.biografia}` : "",
+      lead.prioridade ? `Prioridade: ${lead.prioridade}` : "",
+      lead.justificativa ? `Qualificação: ${lead.justificativa}` : "",
+      lead.sugestaoDm ? `Sugestão de DM: ${lead.sugestaoDm}` : "",
+      lead.seguidores ? `Seguidores: ${lead.seguidores}` : "",
+      lead.comentarios?.length ? `Comentários no post:\n${lead.comentarios.join("\n")}` : "",
+    ].filter(Boolean).join("\n").slice(0, 3900) : null;
+    const negocio = await criarNegocio({
+      nome: lead.nome,
+      telefone: lead.telefone ?? null,
+      whatsapp: normalizarNumero(lead.whatsapp ?? lead.telefone ?? null),
+      cidade: lead.cidade ?? null,
+      categoria: lead.categoria ?? null,
+      endereco: lead.endereco ?? null,
+      site: lead.site ?? null,
+      instagram: lead.instagram ?? null,
+      nota: lead.nota ?? null,
+      avaliacoes: lead.avaliacoes ?? null,
+      linkMaps: lead.linkMaps ?? null,
+      placeId: lead.placeId ?? null,
+      origem: lead.origem === "instagram" ? "instagram" : "leadtrack",
+      observacoes: observacoesInstagram,
+      siteStatus: lead.siteStatus ?? null,
+      siteProblemas: lead.siteProblemas ?? null,
+      siteChecklist: lead.siteChecklist ? JSON.stringify(lead.siteChecklist) : null,
+      score: lead.score ?? null,
+    }, autor);
+    if (negocio.novo) {
+      importados += 1;
+      await registrarEvento({ negocioId: negocio.negocio.id, ...autor, tipo: "BUSCA", texto: lead.origem === "instagram" ? `Lead capturado dos comentários do Instagram${lead.instagram ? ` (${lead.instagram})` : ""}.` : `Lead qualificado pelo LeadTrack: ${lead.siteStatus === "sem_site" ? "sem site" : "site com problemas"}.` });
+    } else if (lead.origem !== "instagram") {
+      await db.negocio.update({ where: { id: negocio.negocio.id }, data: {
+        nome: lead.nome,
+        whatsapp: normalizarNumero(lead.whatsapp ?? lead.telefone ?? null) ?? undefined,
+        telefone: lead.telefone || undefined,
+        cidade: lead.cidade || undefined,
+        categoria: lead.categoria || undefined,
+        endereco: lead.endereco || undefined,
+        site: lead.site || undefined,
+        instagram: lead.instagram || undefined,
+        nota: lead.nota ?? undefined,
+        avaliacoes: lead.avaliacoes ?? undefined,
+        linkMaps: lead.linkMaps || undefined,
+        siteStatus: lead.siteStatus ?? undefined,
+        siteProblemas: lead.siteProblemas ?? undefined,
+        siteChecklist: lead.siteChecklist ? JSON.stringify(lead.siteChecklist) : undefined,
+        score: lead.score ?? undefined,
+      } });
+    }
+    saida.push({ ...lead, negocioId: negocio.negocio.id, novo: negocio.novo });
+  }
+  const metrics = {
+    capturados: Math.max(0, Math.floor(Number(dados.capturados) || 0)),
+    qualificados: Math.max(0, Math.floor(Number(dados.qualificados) || entradas.filter((lead) => lead.prioridade !== "descartado").length)),
+    importados,
+    descartados: Math.max(0, Math.floor(Number(dados.descartados) || 0)),
+  };
+  const aviso = typeof dados.aviso === "string" && dados.aviso ? dados.aviso.slice(0, 450) : null;
+  const mensagem = `${importados} lead(s) novo(s) na esteira. ${metrics.capturados} registro(s) capturado(s); ${metrics.qualificados} passaram pela qualificação.${aviso ? ` ${aviso}` : ""}`;
+  await db.buscaCaptura.update({ where: { id }, data: { status: "CONCLUIDA", etapa: "concluida", mensagem, ...metrics, resultados: JSON.stringify(saida), heartbeatEm: new Date(), finalizadoEm: new Date() } });
+  return { achou: true, importados, resultados: saida };
+}
+
+export async function falharCaptura(id: string, mensagem: string) {
+  return db.buscaCaptura.updateMany({ where: { id, status: "BUSCANDO" }, data: { status: "ERRO", etapa: "erro", mensagem: mensagem.slice(0, 500), finalizadoEm: new Date(), heartbeatEm: new Date() } });
+}

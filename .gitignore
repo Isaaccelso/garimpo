@@ -9,6 +9,10 @@ prisma/schema.prisma
 *.tsbuildinfo
 next-env.d.ts
 servicos/*/node_modules
+servicos/*/.venv
+__pycache__/
+*.py[cod]
+servicos/captura/dados/
 servicos/*/.local
 servicos/whatsapp/.sessao
 servicos/*/.env

@@ -13,7 +13,7 @@ export const metadata = { title: "Instalar" };
 export default async function Instalar() {
   if (await instalado()) redirect("/entrar");
   return (
-    <TelaAcesso nomeSistema="Garimpo" titulo="Vamos instalar" sub={<>Primeiro, a sua conta. Depois você liga checkout, WhatsApp, Rastro e e-mail, um por vez, e pode pular qualquer um.</>}>
+    <TelaAcesso nomeSistema="Garimpo" titulo="Vamos instalar" sub={<>Primeiro, a sua conta. Depois você liga checkout, WhatsApp, captura de leads e e-mail, um por vez, e pode pular qualquer um.</>}>
       <Form acao={instalar} className="flex flex-col gap-4">
         <Campo rotulo="Seu nome">
           <input name="nome" className="campo" autoComplete="name" required />

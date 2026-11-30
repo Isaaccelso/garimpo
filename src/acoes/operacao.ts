@@ -1,7 +1,6 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { after } from "next/server";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 
@@ -10,11 +9,9 @@ import { confirmarPagamento, criarCobranca } from "@/lib/checkout";
 import { salvarConversa } from "@/lib/config";
 import { EnvioBloqueado, enviarMensagem } from "@/lib/conversa";
 import { db } from "@/lib/db";
-import { lerBuscaRastro, type EstadoBuscaRastro } from "@/lib/busca-rastro";
 import { ehEtapa, ehMotivo } from "@/lib/etapas";
 import { criarNegocio, moverEtapa, registrarEvento } from "@/lib/negocios";
 import { gerarPrevia } from "@/lib/previas";
-import { buscarPorNome, buscarPorTipo, type Lugar, type ResultadoRastro } from "@/lib/rastro";
 import { exigirUsuario } from "@/lib/sessao";
 import { normalizarNumero } from "@/lib/telefone";
 import { whatsapp } from "@/lib/whatsapp";
@@ -25,118 +22,6 @@ const eu = async () => {
 };
 const texto = (f: FormData, k: string) => String(f.get(k) ?? "").trim();
 const falha = (e: unknown): Resultado => ({ ok: false, mensagem: e instanceof Error ? e.message : String(e) });
-
-// ------------------------------------------------------------ Rastro
-
-export type ResultadoBusca = (EstadoBuscaRastro & { ok: boolean }) | { ok: boolean; mensagem?: string } | null;
-
-async function executarBuscaRastro(buscaId: string, modo: string, termo: string, cidade: string, limite: number, semSite: boolean) {
-  try {
-    await db.buscaRastro.update({ where: { id: buscaId }, data: { status: "BUSCANDO" } });
-    let resposta: ResultadoRastro;
-    if (modo === "nome") resposta = await buscarPorNome(termo, cidade);
-    else {
-      const ja = await db.negocio.findMany({ where: { placeId: { not: null }, cidade }, select: { placeId: true }, take: 20, orderBy: { criadoEm: "desc" } });
-      // Só sem site: pede mais ao Maps e filtra (a maioria dos negócios tem site).
-      resposta = await buscarPorTipo(termo, cidade, semSite ? Math.min(20, limite * 3) : limite, ja.map((x) => x.placeId!));
-    }
-    let lugares: Lugar[] = resposta.lugares;
-    const parcial = resposta.parcial;
-    const total = lugares.length;
-    if (semSite) lugares = lugares.filter((l) => !l.site).slice(0, limite);
-    const salvo = await db.buscaRastro.findUnique({ where: { id: buscaId }, select: { lugares: true } });
-    let temResultadosAnteriores = false;
-    try {
-      const anteriores: unknown = JSON.parse(salvo?.lugares ?? "[]");
-      temResultadosAnteriores = Array.isArray(anteriores) && anteriores.length > 0;
-    } catch { /* registros antigos não impedem a busca */ }
-    if (semSite && !lugares.length) {
-      const mensagemVazia = parcial
-        ? `Busca parcial: o limite de tempo foi atingido após coletar ${total} lugares; nenhum resultado novo passou pelo filtro sem site.`
-        : total > 0 ? `Os ${total} lugares encontrados já têm site. Tente outra cidade ou outro termo.` : "Nenhum lugar sem site foi encontrado. Tente outra cidade ou outro termo.";
-      await db.buscaRastro.update({
-        where: { id: buscaId },
-        data: {
-          status: "CONCLUIDA",
-          mensagem: `${temResultadosAnteriores ? "[RESULTADOS_ANTERIORES] " : ""}${mensagemVazia}${temResultadosAnteriores ? " Os cartões abaixo são da busca anterior." : ""}`,
-        },
-      });
-      return;
-    }
-    const ids = lugares.map((l) => l.placeId).filter(Boolean) as string[];
-    const existentes = new Set((await db.negocio.findMany({ where: { placeId: { in: ids } }, select: { placeId: true } })).map((x) => x.placeId));
-    const resultado = lugares.map((l) => ({ ...l, jaTem: !!l.placeId && existentes.has(l.placeId), cidade }));
-    await db.buscaRastro.update({
-      where: { id: buscaId },
-      data: {
-        status: "CONCLUIDA",
-        mensagem: lugares.length
-          ? parcial ? `Busca parcial: o limite de tempo foi atingido. Mostrando ${lugares.length} lugar(es) coletado(s) até aqui.` : null
-          : parcial
-            ? `${temResultadosAnteriores ? "[RESULTADOS_ANTERIORES] " : ""}Busca parcial: o limite de tempo foi atingido antes de coletar resultados.${temResultadosAnteriores ? " Os cartões abaixo são da busca anterior." : " Tente outra busca."}`
-            : temResultadosAnteriores ? "[RESULTADOS_ANTERIORES] Nada encontrado nesta busca. Os cartões abaixo são da busca anterior." : "Nada encontrado. Tente outro termo ou cidade.",
-        ...(lugares.length ? { lugares: JSON.stringify(resultado) } : {}),
-      },
-    });
-  } catch (e) {
-    const mensagem = e instanceof Error ? e.message : String(e);
-    const salvo = await db.buscaRastro.findUnique({ where: { id: buscaId }, select: { lugares: true } }).catch(() => null);
-    let temResultadosAnteriores = false;
-    try {
-      const anteriores: unknown = JSON.parse(salvo?.lugares ?? "[]");
-      temResultadosAnteriores = Array.isArray(anteriores) && anteriores.length > 0;
-    } catch { /* registros antigos não impedem a mensagem de erro */ }
-    await db.buscaRastro.update({ where: { id: buscaId }, data: { status: "ERRO", mensagem: `${temResultadosAnteriores ? "[RESULTADOS_ANTERIORES] " : ""}${mensagem}` } }).catch(() => null);
-  }
-}
-
-export async function buscarNoRastro(_: ResultadoBusca, f: FormData): Promise<ResultadoBusca> {
-  const usuario = await exigirUsuario();
-  const modo = texto(f, "modo");
-  const cidade = texto(f, "cidade");
-  const termo = texto(f, "termo");
-  if (termo.length < 2 || cidade.length < 2) return { ok: false, mensagem: "Diga o que buscar e a cidade." };
-  const semSite = f.get("semSite") === "1";
-  const limite = Math.min(20, Math.max(1, Number(texto(f, "limite")) || 5));
-  const atual = await lerBuscaRastro(usuario.id);
-  if (atual && (atual.status === "FILA" || atual.status === "BUSCANDO")) return { ...atual, ok: true };
-  const busca = await db.buscaRastro.upsert({
-    where: { usuarioId: usuario.id },
-    create: { usuarioId: usuario.id, modo: modo === "nome" ? "nome" : "tipo", termo, cidade, limite, semSite, status: "FILA", mensagem: null, lugares: "[]", criadoEm: new Date() },
-    update: { modo: modo === "nome" ? "nome" : "tipo", termo, cidade, limite, semSite, status: "FILA", mensagem: null, lugares: JSON.stringify(atual?.lugares ?? []), criadoEm: new Date() },
-  });
-  after(() => executarBuscaRastro(busca.id, modo, termo, cidade, limite, semSite));
-  return { ...(await lerBuscaRastro(usuario.id))!, ok: true };
-}
-
-export async function obterBuscaRastro(): Promise<EstadoBuscaRastro | null> {
-  const usuario = await exigirUsuario();
-  return lerBuscaRastro(usuario.id);
-}
-
-export async function adicionarLugar(lugar: Lugar, cidade: string): Promise<Resultado> {
-  await exigirUsuario();
-  const u = await eu();
-  const r = await criarNegocio(
-    {
-      nome: lugar.nome,
-      telefone: lugar.telefone,
-      whatsapp: normalizarNumero(lugar.telefone),
-      cidade,
-      categoria: lugar.categoria,
-      endereco: lugar.endereco,
-      site: lugar.site,
-      nota: lugar.nota,
-      avaliacoes: lugar.totalAvaliacoes,
-      linkMaps: lugar.linkMaps,
-      placeId: lugar.placeId,
-      origem: "rastro",
-    },
-    { agente: "RASTRO", agenteNome: u.agenteNome },
-  );
-  revalidatePath("/esteira");
-  return { ok: true, mensagem: r.novo ? "Entrou na esteira." : "Já estava na esteira.", dados: { id: r.negocio.id } };
-}
 
 // ------------------------------------------------------------ Negócios
 

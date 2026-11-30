@@ -1,0 +1,5 @@
+.venv
+dados
+__pycache__
+*.py[cod]
+.env
