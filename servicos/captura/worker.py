@@ -18,7 +18,7 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import urlencode, urlparse
 
 import requests
 
@@ -257,11 +257,14 @@ def capturar_maps(job: dict, config: dict) -> tuple[list[dict], dict]:
             except (json.JSONDecodeError, TypeError):
                 checklist = None
             place_id = lead["place_id"]
+            maps_params = {"api": "1", "query": ", ".join(str(value).strip() for value in (lead["nome"], lead["endereco"], lead["cidade"]) if value and str(value).strip())}
+            if place_id:
+                maps_params["query_place_id"] = place_id
             output.append({
                 "nome": lead["nome"], "telefone": lead["telefone"], "cidade": lead["cidade"],
                 "categoria": lead["categoria"], "endereco": lead["endereco"], "site": lead["site_url"],
                 "instagram": lead["instagram_url"], "nota": lead["nota"], "avaliacoes": lead["num_avaliacoes"],
-                "placeId": place_id, "linkMaps": f"https://www.google.com/maps/search/?api=1&query_place_id={place_id}" if place_id else None,
+                "placeId": place_id, "linkMaps": f"https://www.google.com/maps/search/?{urlencode(maps_params)}",
                 "siteStatus": lead["site_status"], "siteProblemas": lead["site_problemas"],
                 "siteChecklist": checklist, "score": score(lead), "origem": "leadtrack",
                 "query": lead["query_origem"],
