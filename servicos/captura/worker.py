@@ -38,6 +38,7 @@ import sys
 sys.path.insert(0, sys_path)
 
 import fontes_maps  # noqa: E402
+from localizacao import preparar_busca_textual, endereco_corresponde, telefone_estrangeiro  # noqa: E402
 import processar  # noqa: E402
 from instagram import enriquecer_perfis, raspar_comentarios  # noqa: E402
 
@@ -108,6 +109,9 @@ def normalizar_queries(params: dict) -> tuple[list[str], list[dict | None], str 
     queries = [str(x).strip()[:200] for x in params.get("queries", []) if str(x).strip()]
     if not queries or len(queries) > 50:
         raise ValueError("Informe de 1 a 50 buscas, uma por nicho e cidade.")
+    # Valide antes de chamar qualquer fonte; o campo cidade não é só metadado.
+    for query in queries:
+        preparar_busca_textual(query, params.get("cidade"))
     return queries, [None], None
 
 
@@ -176,8 +180,17 @@ def capturar_maps(job: dict, config: dict) -> tuple[list[dict], dict]:
         raw_file = work / "bruto.csv"
         all_queries: list[str] = []
         rows: list[dict] = []
-        for index, area in enumerate(areas, start=1):
-            area_queries = queries
+        descartados_localizacao = 0
+        # Uma execução por consulta textual evita associar a cidade errada quando
+        # o scraper reordena IDs ou uma consulta não retorna nenhum resultado.
+        if params.get("modo") == "mapa":
+            grupos = [(queries, area, None) for area in areas]
+        else:
+            grupos = []
+            for query in queries:
+                completa, cidade, uf = preparar_busca_textual(query, params.get("cidade"))
+                grupos.append(([completa], None, (cidade, uf)))
+        for index, (area_queries, area, destino) in enumerate(grupos, start=1):
             if fonte == "places":
                 csv_part = work / f"places-{index}.csv"
                 area_label = area.get("rotulo") if area else None
@@ -186,9 +199,23 @@ def capturar_maps(job: dict, config: dict) -> tuple[list[dict], dict]:
                 fontes_maps.buscar_com_places_api(area_queries, csv_part, config["placesApiKey"], area=area, callback_query=report)
                 found = read_csv(csv_part)
             else:
-                found = run_scraper(area_queries, area, config.get("proxies"), work, index, len(areas))
-            rows.extend(canonical_row(row) for row in found)
-            all_queries.extend(area_queries)
+                found = run_scraper(area_queries, area, config.get("proxies"), work, index, len(grupos))
+            if destino:
+                aceitos = []
+                for row in found:
+                    row = canonical_row(row)
+                    if not endereco_corresponde(row["address"], *destino) or telefone_estrangeiro(row["phone"]):
+                        descartados_localizacao += 1
+                        continue
+                    # Cada execução textual tem exatamente uma query conhecida.
+                    row["input_id"] = f"garimpo-texto-{index}"
+                    aceitos.append(row)
+                rows.extend(aceitos)
+                if aceitos:
+                    all_queries.extend(area_queries)
+            else:
+                rows.extend(canonical_row(row) for row in found)
+                all_queries.extend(area_queries)
             if len(rows) >= MAX_CANDIDATOS:
                 rows = rows[:MAX_CANDIDATOS]
                 break
@@ -241,8 +268,9 @@ def capturar_maps(job: dict, config: dict) -> tuple[list[dict], dict]:
             })
         qualified = counts["novos_sem_site"] + counts["novos_site_ruim"]
         metrics = {
-            "capturados": counts["total_no_csv"], "qualificados": qualified,
-            "descartados": counts["descartados_por_site_ok"] + counts["descartados_nota_baixa"] + counts["descartados_sem_telefone"],
+            "capturados": counts["total_no_csv"] + descartados_localizacao, "qualificados": qualified,
+            "descartadosLocalizacao": descartados_localizacao,
+            "descartados": counts["descartados_por_site_ok"] + counts["descartados_nota_baixa"] + counts["descartados_sem_telefone"] + descartados_localizacao,
             "limiteDeAnalise": len(rows), "fonte": fonte,
         }
         return output, metrics
