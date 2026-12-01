@@ -49,6 +49,39 @@ export async function buscarCapturas(usuarioId: string, id?: string) {
   return lista.map(resumirCaptura);
 }
 
+export async function excluirCaptura(usuarioId: string, id: string) {
+  const resultado = await db.buscaCaptura.deleteMany({
+    where: { id, usuarioId, status: { notIn: ["FILA", "BUSCANDO"] } },
+  });
+  if (resultado.count) return { removida: true as const };
+
+  const existente = await db.buscaCaptura.findFirst({ where: { id, usuarioId }, select: { status: true } });
+  if (!existente) return { naoEncontrada: true as const };
+  return { emAndamento: true as const };
+}
+
+export async function excluirLeadsCaptura(usuarioId: string, id: string, indices: number[]) {
+  return db.$transaction(async (tx) => {
+    const captura = await tx.buscaCaptura.findFirst({ where: { id, usuarioId } });
+    if (!captura) return { naoEncontrada: true as const };
+    if (captura.status === "FILA" || captura.status === "BUSCANDO") return { emAndamento: true as const };
+
+    const resumo = resumirCaptura(captura);
+    const unicos = [...new Set(indices)].sort((a, b) => a - b);
+    if (!unicos.length || unicos.some((i) => i >= resumo.resultados.length)) return { indicesInvalidos: true as const };
+
+    const removidos = new Set(unicos);
+    const resultados = resumo.resultados.filter((_, indice) => !removidos.has(indice));
+    const alteracao = await tx.buscaCaptura.updateMany({
+      where: { id, usuarioId, status: { notIn: ["FILA", "BUSCANDO"] } },
+      data: { resultados: JSON.stringify(resultados), qualificados: Math.max(0, captura.qualificados - unicos.length) },
+    });
+    if (!alteracao.count) return { naoEncontrada: true as const };
+    const atualizada = await tx.buscaCaptura.findFirst({ where: { id, usuarioId } });
+    return atualizada ? { captura: resumirCaptura(atualizada), removidos: unicos.length } : { naoEncontrada: true as const };
+  });
+}
+
 function resposta(status: number, payload: Record<string, unknown> = {}) {
   return NextResponse.json(payload, { status, headers: { "cache-control": "no-store" } });
 }

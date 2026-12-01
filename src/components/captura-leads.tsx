@@ -1,8 +1,8 @@
 "use client";
 
-import { AtSign, Check, Clock3, LoaderCircle, MapPin, Search, Star } from "lucide-react";
+import { AtSign, Check, Clock3, LoaderCircle, MapPin, Search, Star, Trash2 } from "lucide-react";
 import Link from "next/link";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 
 import { MapaCaptura, type AreaCaptura } from "@/components/mapa-captura";
 
@@ -28,9 +28,19 @@ function dataCurta(value: string) {
   return new Intl.DateTimeFormat("pt-BR", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }).format(new Date(value));
 }
 
-function CartaoLead({ lead, canal }: { lead: ResultadoCaptura; canal: Captura["canal"] }) {
+function rotuloCaptura(captura: Captura) {
+  if (captura.canal === "INSTAGRAM") return String(captura.parametros.postUrl ?? "Instagram");
+  const consultas = captura.parametros.queries;
+  if (Array.isArray(consultas) && consultas.length) return `${String(consultas[0])}${consultas.length > 1 ? ` +${consultas.length - 1}` : ""}`;
+  const nichos = captura.parametros.nichos;
+  if (Array.isArray(nichos) && nichos.length) return `${nichos.slice(0, 2).map(String).join(", ")}${nichos.length > 2 ? ` +${nichos.length - 2}` : ""} · áreas no mapa`;
+  return captura.fonte === "places" ? "Google Places" : "Google Maps";
+}
+
+function CartaoLead({ lead, canal, indice, selecionado, aoSelecionar }: { lead: ResultadoCaptura; canal: Captura["canal"]; indice?: number; selecionado?: boolean; aoSelecionar?: (indice: number, selecionado: boolean) => void }) {
   return (
     <li className="caixa caixa-viva flex min-w-0 flex-col p-4 sm:p-5">
+      {aoSelecionar && indice != null && <label className="mb-3 flex w-fit cursor-pointer items-center gap-2 text-[12px] text-tinta-3"><input type="checkbox" checked={!!selecionado} onChange={(e) => aoSelecionar(indice, e.target.checked)} aria-label={`Selecionar ${lead.nome}`} className="h-4 w-4 accent-[var(--acao)]" />Selecionar lead</label>}
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
           <p className="display text-[17px] leading-snug">{lead.nome}</p>
@@ -58,9 +68,48 @@ function CartaoLead({ lead, canal }: { lead: ResultadoCaptura; canal: Captura["c
   );
 }
 
+function PainelCaptura({ captura, editavel = false, selecionados = [], aoSelecionar, aoSelecionarTodos, aoExcluirLeads, aoExcluirBusca, excluindoLeads = false, excluindoBusca = false }: {
+  captura: Captura;
+  editavel?: boolean;
+  selecionados?: number[];
+  aoSelecionar?: (indice: number, selecionado: boolean) => void;
+  aoSelecionarTodos?: () => void;
+  aoExcluirLeads?: () => void;
+  aoExcluirBusca?: () => void;
+  excluindoLeads?: boolean;
+  excluindoBusca?: boolean;
+}) {
+  const percentual = captura.progressoTotal ? Math.min(100, Math.round(captura.progressoAtual / captura.progressoTotal * 100)) : null;
+  const ativa = emAndamento(captura);
+  const todosSelecionados = captura.resultados.length > 0 && selecionados.length === captura.resultados.length;
+
+  return (
+    <section className="mt-7" aria-live="polite">
+      <div className="caixa p-4 sm:p-5">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="min-w-0"><div className="flex items-center gap-2"><span className={`h-2 w-2 rounded-full ${ativa ? "animate-pulse bg-info" : captura.status === "CONCLUIDA" ? "bg-ok" : captura.status === "ERRO" ? "bg-erro" : "bg-linha-forte"}`} /><h3 className="display text-[17px]">{ativa ? captura.mensagem || "Captura em andamento" : captura.status === "CONCLUIDA" ? "Captura concluída" : captura.status === "ERRO" ? "A captura encontrou um problema" : "Captura"}</h3></div><p className="mt-1 text-[12px] text-tinta-3">{dataCurta(captura.criadoEm)} · {captura.canal === "MAPS" ? `Google Maps · ${captura.fonte ?? "scraper"}` : "Instagram"}</p></div>
+          {ativa ? <LoaderCircle className="h-5 w-5 animate-spin text-info" /> : aoExcluirBusca && <button type="button" onClick={aoExcluirBusca} disabled={excluindoBusca} className="btn btn-linha btn-sm text-erro disabled:opacity-50"><Trash2 className="h-3.5 w-3.5" />{excluindoBusca ? "Excluindo…" : "Excluir busca"}</button>}
+        </div>
+        {ativa && <div className="mt-4"><div className="h-1.5 overflow-hidden rounded-full bg-rebaixo"><div className="h-full rounded-full bg-ok transition-all" style={{ width: `${percentual ?? 8}%` }} /></div><div className="mt-2 flex justify-between text-[12px] text-tinta-3"><span>{captura.etapa ?? "Na fila"}</span><span>{captura.progressoTotal ? `${captura.progressoAtual}/${captura.progressoTotal}` : "Acompanhe nesta tela ou volte depois"}</span></div></div>}
+        {!ativa && <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">{[["Capturados", captura.capturados], ["Qualificados", captura.qualificados], ["Na esteira", captura.importados], ["Descartados", captura.descartados]].map(([label, value]) => <div key={String(label)} className="rounded-lg bg-fundo px-3 py-2"><p className="text-[11px] text-tinta-3">{label}</p><p className="num mt-0.5 text-[17px] font-semibold">{value}</p></div>)}</div>}
+        {!ativa && captura.mensagem && <p className={`mt-3 text-[13px] ${captura.status === "ERRO" ? "text-erro" : "text-tinta-2"}`}>{captura.mensagem}</p>}
+        {editavel && <p className="mt-3 text-[12px] text-tinta-3">Excluir leads daqui não remove negócios que já foram enviados para a esteira.</p>}
+      </div>
+      {captura.resultados.length > 0 ? <>
+        <div className="mb-3 mt-6 flex flex-wrap items-center justify-between gap-3"><div><h3 className="display text-[18px]">Leads qualificados</h3><p className="mt-1 text-[12px] text-tinta-3">ordenados pela prioridade</p></div>{editavel && <div className="flex flex-wrap items-center gap-3"><label className="flex cursor-pointer items-center gap-2 text-[12px] text-tinta-3"><input type="checkbox" checked={todosSelecionados} onChange={aoSelecionarTodos} className="h-4 w-4 accent-[var(--acao)]" />Selecionar todos</label>{selecionados.length > 0 && <button type="button" onClick={aoExcluirLeads} disabled={excluindoLeads} className="btn btn-linha btn-sm text-erro disabled:opacity-50"><Trash2 className="h-3.5 w-3.5" />{excluindoLeads ? "Excluindo…" : `Excluir selecionados (${selecionados.length})`}</button>}</div>}</div>
+        <ul className="grid gap-3 sm:grid-cols-2">{captura.resultados.map((lead, i) => <CartaoLead key={`${lead.placeId ?? lead.instagram ?? lead.nome}-${i}`} lead={lead} canal={captura.canal} indice={i} selecionado={selecionados.includes(i)} aoSelecionar={editavel ? aoSelecionar : undefined} />)}</ul>
+      </> : <div className="caixa mt-5 border-dashed p-5 text-[13px] text-tinta-3">Nenhum lead salvo nesta busca.</div>}
+    </section>
+  );
+}
+
 export function CapturaLeads({ iniciais, fonteInicial, temSessao, temIa }: { iniciais: Captura[]; fonteInicial: string; temSessao: boolean; temIa: boolean }) {
   const [historico, setHistorico] = useState(iniciais);
   const [selecionadaId, setSelecionadaId] = useState(iniciais[0]?.id ?? "");
+  const [aba, setAba] = useState<"nova" | "historico">("nova");
+  const [selecionados, setSelecionados] = useState<number[]>([]);
+  const [excluindoId, setExcluindoId] = useState("");
+  const [excluindoLeads, setExcluindoLeads] = useState(false);
   const [modo, setModo] = useState<"texto" | "mapa">("texto");
   const [canal, setCanal] = useState<"MAPS" | "INSTAGRAM">("MAPS");
   const [fonte, setFonte] = useState(fonteInicial === "places" ? "places" : "scraper");
@@ -80,7 +129,6 @@ export function CapturaLeads({ iniciais, fonteInicial, temSessao, temIa }: { ini
 
   const selecionada = historico.find((x) => x.id === selecionadaId) ?? historico[0] ?? null;
   const ativa = historico.find(emAndamento) ?? null;
-  const percentual = useMemo(() => selecionada?.progressoTotal ? Math.min(100, Math.round(selecionada.progressoAtual / selecionada.progressoTotal * 100)) : null, [selecionada]);
 
   useEffect(() => {
     if (!ativa) return;
@@ -144,6 +192,8 @@ export function CapturaLeads({ iniciais, fonteInicial, temSessao, temIa }: { ini
       if (!r.ok || !data.captura) throw new Error(data.mensagem ?? "Não foi possível iniciar a captura.");
       setHistorico((list) => [data.captura!, ...list.filter((x) => x.id !== data.captura!.id)]);
       setSelecionadaId(data.captura.id);
+      setSelecionados([]);
+      setAba("nova");
       setMensagem("");
     } catch (e) { setMensagem(e instanceof Error ? e.message : "Confira os dados da captura."); }
     finally { setEnviando(false); }
@@ -153,9 +203,63 @@ export function CapturaLeads({ iniciais, fonteInicial, temSessao, temIa }: { ini
     ? modo === "texto" ? queries.split(/\r?\n/).some((x) => x.trim().length >= 2) : nichos.length > 0 && areas.length > 0
     : postUrl.trim().length > 0 && temSessaoAtual && temIa);
 
+  function selecionarLead(indice: number, marcado: boolean) {
+    setSelecionados((atuais) => marcado ? [...new Set([...atuais, indice])] : atuais.filter((x) => x !== indice));
+  }
+
+  function selecionarTodos() {
+    if (!selecionada) return;
+    setSelecionados((atuais) => atuais.length === selecionada.resultados.length ? [] : selecionada.resultados.map((_, indice) => indice));
+  }
+
+  async function excluirBusca(captura: Captura) {
+    if (emAndamento(captura) || excluindoId) return;
+    const quantidade = captura.resultados.length;
+    const confirma = window.confirm(`Excluir esta busca e seus ${quantidade} ${quantidade === 1 ? "resultado" : "resultados"}? Os negócios já enviados para a esteira serão preservados.`);
+    if (!confirma) return;
+
+    setExcluindoId(captura.id);
+    setMensagem("");
+    try {
+      const resposta = await fetch(`/api/captura?id=${encodeURIComponent(captura.id)}`, { method: "DELETE" });
+      const dados = await resposta.json() as { mensagem?: string };
+      if (!resposta.ok) throw new Error(dados.mensagem ?? "Não foi possível excluir a busca.");
+      const restante = historico.filter((x) => x.id !== captura.id);
+      setHistorico(restante);
+      if (selecionadaId === captura.id) setSelecionadaId(restante[0]?.id ?? "");
+      setSelecionados([]);
+      setMensagem("Busca removida do histórico. Os negócios enviados à esteira foram preservados.");
+    } catch (e) { setMensagem(e instanceof Error ? e.message : "Não foi possível excluir a busca."); }
+    finally { setExcluindoId(""); }
+  }
+
+  async function excluirLeads() {
+    if (!selecionada || !selecionados.length || excluindoLeads) return;
+    const quantidade = selecionados.length;
+    const confirma = window.confirm(`Remover ${quantidade} ${quantidade === 1 ? "lead" : "leads"} desta busca? Negócios já enviados para a esteira serão preservados.`);
+    if (!confirma) return;
+
+    setExcluindoLeads(true);
+    setMensagem("");
+    try {
+      const resposta = await fetch("/api/captura", { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ id: selecionada.id, indices: selecionados }) });
+      const dados = await resposta.json() as { mensagem?: string; captura?: Captura };
+      if (!resposta.ok || !dados.captura) throw new Error(dados.mensagem ?? "Não foi possível remover os leads.");
+      setHistorico((lista) => lista.map((item) => item.id === dados.captura!.id ? dados.captura! : item));
+      setSelecionados([]);
+      setMensagem(`${quantidade} ${quantidade === 1 ? "lead removido" : "leads removidos"} desta busca. Os negócios enviados à esteira foram preservados.`);
+    } catch (e) { setMensagem(e instanceof Error ? e.message : "Não foi possível remover os leads."); }
+    finally { setExcluindoLeads(false); }
+  }
+
   return (
-    <div className="grid items-start gap-8 xl:grid-cols-[minmax(0,1.45fr)_minmax(300px,.75fr)]">
-      <section className="min-w-0">
+    <div>
+      <div className="mb-6 inline-flex rounded-full border border-linha bg-superficie p-1 text-[13px] font-semibold" role="tablist" aria-label="Área da captura">
+        <button type="button" role="tab" aria-selected={aba === "nova"} aria-controls="painel-captura-nova" onClick={() => { setAba("nova"); setSelecionadaId(ativa?.id ?? historico[0]?.id ?? ""); setSelecionados([]); }} className={`rounded-full px-4 py-2 ${aba === "nova" ? "bg-tinta text-fundo" : "text-tinta-3 hover:text-tinta"}`}>Nova captura</button>
+        <button type="button" role="tab" aria-selected={aba === "historico"} aria-controls="painel-captura-historico" onClick={() => { setAba("historico"); setSelecionados([]); }} className={`rounded-full px-4 py-2 ${aba === "historico" ? "bg-tinta text-fundo" : "text-tinta-3 hover:text-tinta"}`}>Histórico <span className="ml-1.5 rounded-full bg-fundo px-2 py-0.5 text-[11px]">{historico.length}</span></button>
+      </div>
+
+      {aba === "nova" && <section id="painel-captura-nova" role="tabpanel" className="min-w-0">
         <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
           <div className="inline-flex rounded-full border border-linha bg-superficie p-1 text-[13px] font-semibold" role="tablist" aria-label="Canal de captura">
             <button type="button" role="tab" aria-selected={canal === "MAPS"} onClick={() => { setCanal("MAPS"); setMensagem(""); }} className={`rounded-full px-4 py-2 ${canal === "MAPS" ? "bg-tinta text-fundo" : "text-tinta-3 hover:text-tinta"}`}><MapPin className="mr-1.5 inline h-4 w-4" /> Google Maps</button>
@@ -223,29 +327,26 @@ export function CapturaLeads({ iniciais, fonteInicial, temSessao, temIa }: { ini
         </div>}
 
         {mensagem && <p className="mt-4 rounded-lg border border-alerta/30 bg-alerta-suave px-4 py-3 text-[13px] text-alerta" role="status">{mensagem}</p>}
+        {selecionada && <PainelCaptura captura={selecionada} />}
+      </section>}
 
-        {selecionada && <section className="mt-7" aria-live="polite">
-          <div className="caixa p-4 sm:p-5">
-            <div className="flex flex-wrap items-start justify-between gap-3">
-              <div className="min-w-0"><div className="flex items-center gap-2"><span className={`h-2 w-2 rounded-full ${emAndamento(selecionada) ? "animate-pulse bg-info" : selecionada.status === "CONCLUIDA" ? "bg-ok" : selecionada.status === "ERRO" ? "bg-erro" : "bg-linha-forte"}`} /><h3 className="display text-[17px]">{emAndamento(selecionada) ? selecionada.mensagem || "Captura em andamento" : selecionada.status === "CONCLUIDA" ? "Captura concluída" : selecionada.status === "ERRO" ? "A captura encontrou um problema" : "Captura"}</h3></div><p className="mt-1 text-[12px] text-tinta-3">{dataCurta(selecionada.criadoEm)} · {selecionada.canal === "MAPS" ? `Google Maps · ${selecionada.fonte ?? "scraper"}` : "Instagram"}</p></div>
-              {emAndamento(selecionada) && <LoaderCircle className="h-5 w-5 animate-spin text-info" />}
-            </div>
-            {emAndamento(selecionada) && <div className="mt-4"><div className="h-1.5 overflow-hidden rounded-full bg-rebaixo"><div className="h-full rounded-full bg-ok transition-all" style={{ width: `${percentual ?? 8}%` }} /></div><div className="mt-2 flex justify-between text-[12px] text-tinta-3"><span>{selecionada.etapa ?? "Na fila"}</span><span>{selecionada.progressoTotal ? `${selecionada.progressoAtual}/${selecionada.progressoTotal}` : "Acompanhe nesta tela ou volte depois"}</span></div></div>}
-            {!emAndamento(selecionada) && <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-4">{[["Capturados", selecionada.capturados], ["Qualificados", selecionada.qualificados], ["Na esteira", selecionada.importados], ["Descartados", selecionada.descartados]].map(([label, value]) => <div key={String(label)} className="rounded-lg bg-fundo px-3 py-2"><p className="text-[11px] text-tinta-3">{label}</p><p className="num mt-0.5 text-[17px] font-semibold">{value}</p></div>)}</div>}
-            {!emAndamento(selecionada) && selecionada.mensagem && <p className={`mt-3 text-[13px] ${selecionada.status === "ERRO" ? "text-erro" : "text-tinta-2"}`}>{selecionada.mensagem}</p>}
-          </div>
-          {selecionada.resultados.length > 0 && <><div className="mb-3 mt-6 flex items-baseline justify-between gap-3"><h3 className="display text-[18px]">Leads qualificados</h3><span className="text-[12px] text-tinta-3">ordenados pela prioridade</span></div><ul className="grid gap-3 sm:grid-cols-2">{selecionada.resultados.map((lead, i) => <CartaoLead key={`${lead.placeId ?? lead.instagram ?? lead.nome}-${i}`} lead={lead} canal={selecionada.canal} />)}</ul></>}
-        </section>}
-      </section>
-
-      <aside className="xl:sticky xl:top-8">
-        <div className="mb-3 flex items-center justify-between"><h2 className="display text-[18px]">Histórico</h2><span className="text-[12px] text-tinta-3">{historico.length} captura(s)</span></div>
-        {historico.length ? <ol className="flex flex-col gap-2">{historico.map((item) => <li key={item.id}><button type="button" onClick={() => setSelecionadaId(item.id)} className={`w-full rounded-xl border p-3.5 text-left transition-colors ${selecionadaId === item.id ? "border-acao bg-acao-suave" : "border-linha bg-superficie hover:border-linha-forte"}`}>
-          <div className="flex items-center justify-between gap-3"><span className="flex min-w-0 items-center gap-2 text-[13px] font-semibold">{item.canal === "MAPS" ? <MapPin className="h-4 w-4 shrink-0 text-ok" /> : <AtSign className="h-4 w-4 shrink-0 text-info" />}<span className="truncate">{item.canal === "MAPS" ? item.fonte === "places" ? "Google Places" : "Google Maps" : String(item.parametros.postUrl ?? "Instagram")}</span></span><span className="shrink-0 text-[11px] text-tinta-3">{dataCurta(item.criadoEm)}</span></div>
-          <div className="mt-2 flex items-center justify-between gap-2"><span className={`text-[12px] ${item.status === "ERRO" ? "text-erro" : item.status === "CONCLUIDA" ? "text-ok" : "text-info"}`}>{item.status === "FILA" ? "Na fila" : item.status === "BUSCANDO" ? item.etapa ?? "Em andamento" : item.status === "CONCLUIDA" ? `${item.importados} novo(s) na esteira` : "Falhou"}</span>{item.status === "BUSCANDO" ? <Clock3 className="h-3.5 w-3.5 text-info" /> : <span className="num text-[11px] text-tinta-3">{item.capturados} capturados</span>}</div>
-        </button></li>)}</ol> : <div className="caixa border-dashed p-5 text-[13px] text-tinta-3">Suas capturas e os resultados ficam salvos aqui.</div>}
-        <Link href="/conexoes?g=rastro" className="mt-4 inline-flex text-[13px] text-tinta-3 underline decoration-linha-forte underline-offset-4 hover:text-tinta">Configurar LeadTrack e a IA</Link>
-      </aside>
+      {aba === "historico" && <section id="painel-captura-historico" role="tabpanel" className="grid items-start gap-8 xl:grid-cols-[minmax(280px,.72fr)_minmax(0,1.6fr)]">
+        <div>
+          <div className="mb-3 flex items-center justify-between"><h2 className="display text-[18px]">Buscas salvas</h2><span className="text-[12px] text-tinta-3">{historico.length} captura(s)</span></div>
+          {historico.length ? <ol className="flex flex-col gap-2">{historico.map((item) => <li key={item.id} className={`flex items-stretch gap-2 rounded-xl border p-2 transition-colors ${selecionadaId === item.id ? "border-acao bg-acao-suave" : "border-linha bg-superficie"}`}>
+            <button type="button" onClick={() => { setSelecionadaId(item.id); setSelecionados([]); setMensagem(""); }} aria-pressed={selecionadaId === item.id} className="min-w-0 flex-1 rounded-lg p-2 text-left hover:bg-fundo/60">
+              <div className="flex items-center justify-between gap-3"><span className="flex min-w-0 items-center gap-2 text-[13px] font-semibold">{item.canal === "MAPS" ? <MapPin className="h-4 w-4 shrink-0 text-ok" /> : <AtSign className="h-4 w-4 shrink-0 text-info" />}<span className="truncate">{rotuloCaptura(item)}</span></span><span className="shrink-0 text-[11px] text-tinta-3">{dataCurta(item.criadoEm)}</span></div>
+              <div className="mt-2 flex items-center justify-between gap-2"><span className={`text-[12px] ${item.status === "ERRO" ? "text-erro" : item.status === "CONCLUIDA" ? "text-ok" : "text-info"}`}>{item.status === "FILA" ? "Na fila" : item.status === "BUSCANDO" ? item.etapa ?? "Em andamento" : item.status === "CONCLUIDA" ? `${item.importados} novo(s) na esteira` : "Falhou"}</span>{item.status === "BUSCANDO" || item.status === "FILA" ? <Clock3 className="h-3.5 w-3.5 text-info" /> : <span className="num text-[11px] text-tinta-3">{item.capturados} capturados</span>}</div>
+            </button>
+            <button type="button" aria-label={`Excluir busca: ${rotuloCaptura(item)}`} title={emAndamento(item) ? "Espere a captura terminar" : "Excluir busca"} onClick={() => excluirBusca(item)} disabled={emAndamento(item) || !!excluindoId} className="self-center rounded-lg p-2 text-tinta-3 hover:bg-erro/10 hover:text-erro disabled:cursor-not-allowed disabled:opacity-35"><Trash2 className="h-4 w-4" /></button>
+          </li>)}</ol> : <div className="caixa border-dashed p-5 text-[13px] text-tinta-3">Suas capturas e os resultados ficam salvos aqui.</div>}
+          <Link href="/conexoes?g=rastro" className="mt-4 inline-flex text-[13px] text-tinta-3 underline decoration-linha-forte underline-offset-4 hover:text-tinta">Configurar LeadTrack e a IA</Link>
+        </div>
+        <div>
+          {mensagem && <p className="mb-4 rounded-lg border border-alerta/30 bg-alerta-suave px-4 py-3 text-[13px] text-alerta" role="status">{mensagem}</p>}
+          {selecionada ? <PainelCaptura captura={selecionada} editavel={!emAndamento(selecionada)} selecionados={selecionados} aoSelecionar={selecionarLead} aoSelecionarTodos={selecionarTodos} aoExcluirLeads={excluirLeads} aoExcluirBusca={() => excluirBusca(selecionada)} excluindoLeads={excluindoLeads} excluindoBusca={excluindoId === selecionada.id} /> : <div className="caixa border-dashed p-8 text-center text-[14px] text-tinta-3">Selecione uma busca para ver os leads capturados.</div>}
+        </div>
+      </section>}
     </div>
   );
 }
