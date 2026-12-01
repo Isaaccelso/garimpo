@@ -1,4 +1,5 @@
-# docker compose up -d  → sistema em http://localhost:3000
+# Dokploy: docker compose up -d (domínio encaminha para sistema:3000).
+# Local: docker compose -f docker-compose.yml -f docker-compose.local.yml up -d
 # Antes: rode `npm run setup` uma vez (gera o .env com os tokens) ou copie .env.example para .env.
 services:
   sistema:
@@ -10,7 +11,7 @@ services:
       CAPTURA_TOKEN: ${CAPTURA_TOKEN:-${RASTRO_TOKEN:-}}
       WHATSAPP_URL: http://whatsapp:4320
       VOZ_URL: http://voz:4330
-    ports: ["3000:3000"]
+    expose: ["3000"]
     volumes: ["dados:/app/dados"]
     restart: unless-stopped
   captura:
