@@ -137,8 +137,16 @@ Na VPS, o processo `garimpo-captura` é iniciado pelo PM2 junto com o painel. O 
 
 ```bash
 npm run setup          # só para gerar o .env com os tokens
-docker compose up -d
+docker compose -f docker-compose.yml -f docker-compose.local.yml up -d
 ```
+
+Abra **http://localhost:3000**. Se essa porta estiver ocupada, defina `SISTEMA_PORT=3001` no `.env` e acesse **http://localhost:3001**. Use os mesmos dois arquivos `-f` nos comandos de atualização e parada do ambiente local.
+
+### Dokploy
+
+Use `docker-compose.yml` como arquivo Compose e configure o domínio para o serviço **sistema**, porta interna **3000**. Cadastre no ambiente do Dokploy as variáveis do `.env.example`, incluindo `APP_SECRET`, `APP_URL` com o domínio público e os tokens dos serviços.
+
+O Compose principal mantém a porta 3000 na rede interna do Docker; o proxy do Dokploy atende o domínio por HTTPS. A porta 3000 da VPS já é usada pelo painel do Dokploy. O arquivo `docker-compose.local.yml` serve para publicar uma porta no computador durante o uso local e deve ficar fora da configuração de produção.
 
 ### Vercel
 

@@ -1,0 +1,4 @@
+# Publicação de porta apenas para uso local, sem disputar a porta do Dokploy.
+services:
+  sistema:
+    ports: ["127.0.0.1:${SISTEMA_PORT:-3000}:3000"]
