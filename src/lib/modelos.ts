@@ -10,6 +10,8 @@
  * Sem "server-only": a tela de importação usa as mesmas funções.
  */
 
+import { linkGoogleMaps } from "@/lib/maps";
+
 export const VARIAVEIS = [
   { id: "nome", rotulo: "Nome do negócio", exemplo: "Ateliê Lume" },
   { id: "cidade", rotulo: "Cidade", exemplo: "Campinas" },
@@ -88,6 +90,7 @@ export type DadosNegocio = {
   nota?: number | null;
   avaliacoes?: number | null;
   linkMaps?: string | null;
+  placeId?: string | null;
   site?: string | null;
   instagram?: string | null;
   foto?: string | null;
@@ -114,7 +117,7 @@ export function valoresDoNegocio(n: DadosNegocio): Record<string, string> {
     nota_numero: n.nota ? n.nota.toFixed(1) : "",
     nota: n.nota ? n.nota.toLocaleString("pt-BR", { minimumFractionDigits: 1, maximumFractionDigits: 1 }) : "",
     avaliacoes: n.avaliacoes ? String(n.avaliacoes) : "",
-    maps_link: n.linkMaps ?? "",
+    maps_link: linkGoogleMaps(n),
     site: n.site ?? "",
     instagram: n.instagram ?? "",
     foto: n.foto ?? "",
