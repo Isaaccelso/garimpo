@@ -129,7 +129,7 @@ def run_scraper(queries: list[str], area: dict | None, proxies: str | None, work
         command += ["-geo", f"{area['lat']},{area['lng']}", "-radius", str(area["raio_m"]), "-zoom", str(zoom)]
     if proxies:
         command += ["-proxies", proxies]
-    progresso(WORK_ID.get(), "captura", f"Buscando no Maps: área {index} de {total}.", index - 1, total)
+    progresso(WORK_ID, "captura", f"Buscando no Maps: área {index} de {total}.", index - 1, total)
     result = subprocess.run(command, cwd=work, capture_output=True, text=True, timeout=900, check=False)
     if result.returncode:
         detail = (result.stderr or result.stdout or "").strip()[-800:]
