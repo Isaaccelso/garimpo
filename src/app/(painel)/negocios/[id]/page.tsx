@@ -34,6 +34,8 @@ export default async function Negocio({ params }: { params: Promise<{ id: string
   const mensagens = n.eventos.filter((e) => e.tipo === "MENSAGEM_ENVIADA" || e.tipo === "RESPOSTA_RECEBIDA");
   const ultimas = mensagens.slice(0, 3).reverse();
   const etapaIdx = ordemEtapa(n.etapa);
+  let checklistSite: { tem?: string[]; falta?: string[] } | null = null;
+  try { checklistSite = n.siteChecklist ? JSON.parse(n.siteChecklist) as { tem?: string[]; falta?: string[] } : null; } catch { /* ficha antiga sem checklist legível */ }
 
   return (
     <>
@@ -279,10 +281,19 @@ export default async function Negocio({ params }: { params: Promise<{ id: string
               {n.instagram && (
                 <li className="flex items-start gap-3">
                   <AtSign className="mt-0.5 h-4 w-4 shrink-0 text-tinta-3" />
-                  <span>{n.instagram}</span>
+                  <a href={n.instagram} target="_blank" rel="noreferrer" className="truncate hover:underline">{n.instagram}</a>
                 </li>
               )}
             </ul>
+            {(n.siteStatus || n.score !== null) && <div className="mt-4 rounded-xl border border-linha bg-fundo p-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-[13px]">
+                <span className="font-semibold">Qualidade do site</span>
+                {n.score !== null && <span className="selo">Score LeadTrack {n.score}/100</span>}
+              </div>
+              {n.siteStatus && <p className="mt-1 text-[13px] text-tinta-2">{n.siteStatus === "sem_site" ? "Sem site" : n.siteStatus === "site_ruim" ? "Site com problemas" : "Site avaliado"}</p>}
+              {n.siteProblemas && <p className="mt-1 text-[12px] text-tinta-3">{n.siteProblemas}</p>}
+              {checklistSite?.falta?.length ? <p className="mt-2 text-[12px] text-tinta-3">Itens ausentes: {checklistSite.falta.join(", ")}</p> : null}
+            </div>}
             {n.observacoes && <p className="mt-4 rounded-xl bg-rebaixo/60 px-3.5 py-3 text-[14px] text-tinta-2">{n.observacoes}</p>}
           </section>
 

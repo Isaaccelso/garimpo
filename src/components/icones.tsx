@@ -50,6 +50,7 @@ import {
 const MAPA = {
   visao: Gauge,
   esteira: Kanban,
+  captura: Radar,
   rastro: Radar,
   conversas: MessagesSquare,
   previas: LayoutTemplate,

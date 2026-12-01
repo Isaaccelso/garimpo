@@ -3,7 +3,7 @@ import "server-only";
 import type { GrupoId } from "@/lib/catalogo";
 import { integracao } from "@/lib/config";
 import { enviarEmail } from "@/lib/email";
-import { testarRastro } from "@/lib/rastro";
+import { testarCaptura } from "@/lib/captura-servico";
 import { testarIa } from "@/lib/ia/modelo";
 import { testarVoz } from "@/lib/voz";
 import { clienteDe } from "@/lib/whatsapp";
@@ -45,7 +45,7 @@ export async function testarIntegracao(g: GrupoId, p: string, emailDoUsuario: st
       if (s.estado === "fora_do_ar") return { ok: false, mensagem: s.detalhe ?? "Não respondeu." };
       return { ok: true, mensagem: "Chegou ao serviço. Falta conectar o número (QR code em Conversas)." };
     }
-    if (g === "rastro") return testarRastro(String(v.url), String(v.token));
+    if (g === "rastro") return testarCaptura(String(v.url), String(v.token));
     if (g === "email") {
       await enviarEmail(emailDoUsuario, "Teste do Garimpo", "<p>Se você recebeu isto, o e-mail está funcionando.</p>");
       return { ok: true, mensagem: `E-mail de teste enviado para ${emailDoUsuario}.` };

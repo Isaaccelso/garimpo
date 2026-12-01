@@ -13,8 +13,11 @@ export const ROTAS: RotaApi[] = [
   { area: "negocios", metodo: "DELETE", caminho: "/api/v1/negocios/{id}", faz: "Apaga o negócio e tudo dele." },
   { area: "negocios", metodo: "POST", caminho: "/api/v1/negocios/{id}/etapa", faz: "Move de etapa. FECHADO aceita valorFechado em centavos; DESCARTADO aceita motivo.", corpo: { etapa: "DESCARTADO", motivo: "sem_interesse|nao_respondeu|sem_whatsapp|fora_do_perfil|outro", valorFechado: 49700 } },
   { area: "negocios", metodo: "POST", caminho: "/api/v1/negocios/{id}/notas", faz: "Anota algo no histórico.", corpo: { texto: "Dono só atende depois das 18h." } },
-  // Rastro
-  { area: "rastro", metodo: "POST", caminho: "/api/v1/rastro", faz: "Busca no Google Maps pelo Rastro. Com tipo: vários lugares; com nome: um negócio. adicionar=true já põe na esteira (sem duplicar). semSite=true traz só quem não tem site. Demora 20-90 s.", corpo: { tipo: "barbearia", cidade: "Campinas", limite: 5, semSite: true, adicionar: true } },
+  // Captura LeadTrack
+  { area: "captura", metodo: "GET", caminho: "/api/v1/capturas", faz: "Lista suas últimas capturas, etapas e resultados." },
+  { area: "captura", metodo: "POST", caminho: "/api/v1/capturas", faz: "Enfileira uma captura LeadTrack. Maps: {canal: MAPS, modo: texto|mapa, queries ou nichos+areas, fonte, limite}. Instagram: {canal: INSTAGRAM, postUrl, nichoAlvo, limite}; exige sessão Instagram e conexão de IA.", corpo: { canal: "MAPS", modo: "texto", fonte: "scraper", queries: ["barbearia em Campinas", "dentista em Valinhos"], limite: 30 } },
+  { area: "captura", metodo: "GET", caminho: "/api/v1/capturas/{id}", faz: "Consulta progresso, métricas e leads qualificados de uma captura." },
+  { area: "captura", metodo: "POST", caminho: "/api/v1/rastro", faz: "Alias legado. Aceita a captura antiga por tipo/cidade ou o novo corpo LeadTrack; devolve a captura assíncrona." , corpo: { tipo: "barbearia", cidade: "Campinas", limite: 30 } },
   // Modelos e prévias
   { area: "previas", metodo: "GET", caminho: "/api/v1/modelos", faz: "Lista os modelos de prévia e as variáveis de cada um." },
   { area: "previas", metodo: "POST", caminho: "/api/v1/modelos", faz: "Cria um modelo a partir de um HTML (use {{nome}}, {{cidade}}… ou passe trocas).", corpo: { nome: "Clínica clara", html: "<!doctype html>…{{nome}}…", trocas: [{ de: "Clínica Exemplo", para: "nome" }] } },
@@ -72,7 +75,7 @@ export const ROTAS: RotaApi[] = [
   { area: "cobrancas", metodo: "PATCH", caminho: "/api/v1/cobrancas/{id}", faz: "Marca como paga (Pix direto) ou cancela.", corpo: { status: "PAGA|CANCELADA" } },
   // Conexões e sistema
   { area: "conexoes", metodo: "GET", caminho: "/api/v1/conexoes", faz: "Provedores ligados e campos preenchidos (segredos só com os 4 últimos caracteres)." },
-  { area: "conexoes", metodo: "PUT", caminho: "/api/v1/conexoes/{grupo}/{provedor}", faz: "Salva as chaves de um provedor e liga. grupo: checkout|whatsapp|rastro|email|ia|transcricao|voz.", corpo: { valores: { accessToken: "APP_USR-…" }, ativar: true } },
+  { area: "conexoes", metodo: "PUT", caminho: "/api/v1/conexoes/{grupo}/{provedor}", faz: "Salva as chaves de um provedor e liga. grupo: checkout|whatsapp|rastro (nome legado da conexão Captura)|email|ia|transcricao|voz.", corpo: { valores: { accessToken: "APP_USR-…" }, ativar: true } },
   { area: "conexoes", metodo: "POST", caminho: "/api/v1/conexoes/{grupo}/{provedor}/testar", faz: "Testa as chaves salvas." },
   { area: "sistema", metodo: "GET", caminho: "/api/v1/sistema", faz: "Nome, endereço público e números da semana." },
   { area: "sistema", metodo: "PUT", caminho: "/api/v1/sistema", faz: "Muda nome do sistema, endereço público e validade das prévias.", corpo: { nomeSistema: "Garimpo", appUrl: "https://…", validadePreviaDias: 30 } },
@@ -81,14 +84,14 @@ export const ROTAS: RotaApi[] = [
 
 export const AREAS: Record<string, string> = {
   negocios: "Esteira: cada negócio, a etapa e o histórico.",
-  rastro: "Achar negócios no Google Maps.",
+  captura: "LeadTrack: captura no Maps, análise de site e qualificação de perfis do Instagram.",
   previas: "Modelos (HTML) e prévias geradas para cada negócio.",
   conversas: "WhatsApp com travas: o único caminho de envio.",
   "lista-negra": "O que nunca pode sair num texto.",
   skills: "Manuais dos agentes (SKILL.md).",
   cobrancas: "Links de pagamento no checkout ligado.",
   ia: "A IA interna que responde as conversas (rascunho ou automático) e a voz.",
-  conexoes: "Chaves de checkout, WhatsApp, Rastro, e-mail, IA, transcrição e voz.",
+  conexoes: "Chaves de checkout, WhatsApp, captura LeadTrack, e-mail, IA, transcrição e voz.",
   travas: "Cada trava liga e desliga sozinha: pausa, modo teste, limites, horário, IA e teto de gasto.",
   custos: "Gasto com IA, transcrição e voz, e o que os agentes externos reportam.",
   sistema: "Ajustes gerais e senha.",

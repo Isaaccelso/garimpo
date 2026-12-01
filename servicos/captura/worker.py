@@ -1,0 +1,440 @@
+"""Worker de captura integrado ao banco do Garimpo.
+
+O serviço não mantém um segundo CRM: recebe trabalhos persistidos no Garimpo,
+executa o pipeline LeadTrack e devolve resultados e progresso pela API interna.
+"""
+
+from __future__ import annotations
+
+import csv
+import json
+import logging
+import math
+import os
+import shutil
+import subprocess
+import tempfile
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import urlparse
+
+import requests
+
+ROOT = Path(__file__).parent
+for env_file in (ROOT.parent.parent / ".env", ROOT / ".env"):
+    try:
+        for line in env_file.read_text(encoding="utf-8").splitlines():
+            key, separator, value = line.partition("=")
+            if separator and key.strip() and not key.lstrip().startswith("#"):
+                os.environ.setdefault(key.strip(), value.strip().strip('\"').strip("'"))
+    except OSError:
+        pass
+DATA_DIR = Path(os.environ.get("PROSPECCAO_DATA_DIR", "/data"))
+os.environ["PROSPECCAO_DATA_DIR"] = str(DATA_DIR)
+sys_path = str(ROOT / "engine")
+import sys
+sys.path.insert(0, sys_path)
+
+import fontes_maps  # noqa: E402
+import processar  # noqa: E402
+from instagram import enriquecer_perfis, raspar_comentarios  # noqa: E402
+
+HOST = os.environ.get("CAPTURA_HOST", "0.0.0.0")
+PORT = int(os.environ.get("CAPTURA_PORT", "4310"))
+APP_URL = os.environ.get("GARIMPO_URL", "http://127.0.0.1:3000").rstrip("/")
+TOKEN = os.environ.get("CAPTURA_TOKEN") or os.environ.get("RASTRO_TOKEN", "")
+MAX_CANDIDATOS = 750
+LOCK = threading.Lock()
+logging.basicConfig(level=os.environ.get("CAPTURA_LOG_LEVEL", "INFO"), format="%(asctime)s %(levelname)s %(message)s")
+LOG = logging.getLogger("captura")
+
+
+def api(path: str, body: dict | None = None, timeout: int = 20):
+    response = requests.post(
+        f"{APP_URL}{path}",
+        json=body or {},
+        headers={"Authorization": f"Bearer {TOKEN}"},
+        timeout=timeout,
+    )
+    if response.status_code == 204:
+        return None
+    response.raise_for_status()
+    return response.json() if response.content else None
+
+
+def progresso(job_id: str, etapa: str, mensagem: str, atual: int = 0, total: int = 0, **contagens):
+    try:
+        api(f"/api/interno/captura/trabalhos/{job_id}/progresso", {
+            "etapa": etapa,
+            "mensagem": mensagem[:500],
+            "progressoAtual": atual,
+            "progressoTotal": total,
+            **contagens,
+        })
+    except Exception as error:
+        LOG.warning("não foi possível atualizar o progresso do trabalho %s: %s", job_id, error)
+
+
+def iniciar_heartbeat(job_id: str, stop: threading.Event):
+    def run():
+        while not stop.wait(25):
+            progresso(job_id, "processando", "A captura continua em andamento.")
+
+    thread = threading.Thread(target=run, name=f"heartbeat-{job_id}", daemon=True)
+    thread.start()
+    return thread
+
+
+def normalizar_queries(params: dict) -> tuple[list[str], list[dict | None], str | None]:
+    modo = params.get("modo")
+    limite = max(1, min(int(params.get("limite", 30)), 200))
+    if modo == "mapa":
+        nichos = [str(x).strip()[:100] for x in params.get("nichos", []) if str(x).strip()]
+        areas = params.get("areas", [])
+        if not nichos or not areas:
+            raise ValueError("Escolha ao menos um nicho e uma área no mapa.")
+        if len(nichos) > 15 or len(areas) > 5:
+            raise ValueError("Cada busca aceita até 15 nichos e 5 áreas.")
+        limpas = []
+        for area in areas:
+            lat, lng, raio = float(area["lat"]), float(area["lng"]), int(area["raio_m"])
+            if not (-90 <= lat <= 90 and -180 <= lng <= 180 and 500 <= raio <= 50_000):
+                raise ValueError("Confira as coordenadas e o raio (de 500 m a 50 km) de cada área.")
+            limpas.append({"lat": lat, "lng": lng, "raio_m": raio, "rotulo": str(area.get("rotulo") or f"{lat:.4f}, {lng:.4f}")[:120]})
+        return nichos, limpas, None
+
+    queries = [str(x).strip()[:200] for x in params.get("queries", []) if str(x).strip()]
+    if not queries or len(queries) > 50:
+        raise ValueError("Informe de 1 a 50 buscas, uma por nicho e cidade.")
+    return queries, [None], None
+
+
+def scraper_bin() -> str:
+    configured = os.environ.get("GOOGLE_MAPS_SCRAPER_BIN")
+    found = configured or shutil.which("google-maps-scraper")
+    if not found or not Path(found).exists():
+        raise RuntimeError("O scraper gosom não está instalado. Use Google Places ou rode o serviço pelo Docker.")
+    return found
+
+
+def run_scraper(queries: list[str], area: dict | None, proxies: str | None, work: Path, index: int, total: int) -> list[dict]:
+    query_file = work / f"queries-{index}.txt"
+    output_file = work / f"scraper-{index}.csv"
+    query_file.write_text("\n".join(queries) + "\n", encoding="utf-8")
+    command = [scraper_bin(), "-input", str(query_file), "-results", str(output_file), "-lang", "pt", "-depth", "5", "-exit-on-inactivity", "3m"]
+    if area:
+        zoom = max(8, min(17, round(15 - math.log2(max(area["raio_m"], 500) / 1000))))
+        command += ["-geo", f"{area['lat']},{area['lng']}", "-radius", str(area["raio_m"]), "-zoom", str(zoom)]
+    if proxies:
+        command += ["-proxies", proxies]
+    progresso(WORK_ID.get(), "captura", f"Buscando no Maps: área {index} de {total}.", index - 1, total)
+    result = subprocess.run(command, cwd=work, capture_output=True, text=True, timeout=900, check=False)
+    if result.returncode:
+        detail = (result.stderr or result.stdout or "").strip()[-800:]
+        raise RuntimeError(f"O scraper gosom encerrou com erro. {detail}")
+    return read_csv(output_file)
+
+
+def read_csv(path: Path) -> list[dict]:
+    if not path.exists():
+        return []
+    with path.open(encoding="utf-8-sig", newline="") as file:
+        rows = csv.DictReader(file)
+        return [dict(row) for row in rows]
+
+
+def canonical_row(row: dict) -> dict:
+    return {
+        "input_id": row.get("input_id") or "",
+        "place_id": row.get("place_id") or row.get("placeId") or "",
+        "title": row.get("title") or row.get("nome") or "",
+        "category": row.get("category") or row.get("categoria") or "",
+        "address": row.get("address") or row.get("endereco") or "",
+        "review_rating": row.get("review_rating") or row.get("nota") or "",
+        "review_count": row.get("review_count") or row.get("num_avaliacoes") or "",
+        "phone": row.get("phone") or row.get("telefone") or "",
+        "website": row.get("website") or row.get("site") or "",
+    }
+
+
+def capturar_maps(job: dict, config: dict) -> tuple[list[dict], dict]:
+    global WORK_ID
+    WORK_ID = job["id"]
+    params = job["entrada"]
+    queries, areas, _ = normalizar_queries(params)
+    fonte = params.get("fonte") or config.get("fonte") or "scraper"
+    if fonte not in ("scraper", "places"):
+        raise ValueError("A fonte deve ser Scraper ou Google Places.")
+    if fonte == "places" and not config.get("placesApiKey"):
+        raise ValueError("Escolha Google Places e salve a chave da Places API em Conexões → Captura.")
+
+    with tempfile.TemporaryDirectory(prefix="garimpo-captura-") as temp:
+        work = Path(temp)
+        queries_file = work / "queries.txt"
+        raw_file = work / "bruto.csv"
+        all_queries: list[str] = []
+        rows: list[dict] = []
+        for index, area in enumerate(areas, start=1):
+            area_queries = queries
+            if fonte == "places":
+                csv_part = work / f"places-{index}.csv"
+                area_label = area.get("rotulo") if area else None
+                def report(qi, qt, query):
+                    progresso(job["id"], "captura", f"Consultando Places {qi} de {qt}: {query}.", qi, qt)
+                fontes_maps.buscar_com_places_api(area_queries, csv_part, config["placesApiKey"], area=area, callback_query=report)
+                found = read_csv(csv_part)
+            else:
+                found = run_scraper(area_queries, area, config.get("proxies"), work, index, len(areas))
+            rows.extend(canonical_row(row) for row in found)
+            all_queries.extend(area_queries)
+            if len(rows) >= MAX_CANDIDATOS:
+                rows = rows[:MAX_CANDIDATOS]
+                break
+
+        fieldnames = ["input_id", "place_id", "title", "category", "address", "review_rating", "review_count", "phone", "website"]
+        with raw_file.open("w", encoding="utf-8", newline="") as file:
+            writer = csv.DictWriter(file, fieldnames=fieldnames)
+            writer.writeheader()
+            writer.writerows(rows)
+        queries_file.write_text("\n".join(all_queries) + "\n", encoding="utf-8")
+
+        db_file = work / "leads.db"
+        output_dir = work / "saidas"
+        output_dir.mkdir()
+        processar.CAMINHO_BANCO = db_file
+        processar.PASTA_SAIDAS = output_dir
+        processar.CAMINHO_QUERIES_PADRAO = queries_file
+        connection = __import__("sqlite3").connect(db_file)
+        processar.preparar_banco(connection)
+        connection.close()
+
+        city = params.get("cidade")
+        def site_progress(current, count, name):
+            progresso(job["id"], "qualificacao", f"Verificando site {current} de {count}: {name}.", current, count, capturados=len(rows))
+        counts = processar.processar(raw_file, queries_file, callback_progresso=site_progress, cidade_padrao=city)
+        connection = __import__("sqlite3").connect(db_file)
+        connection.row_factory = __import__("sqlite3").Row
+        leads = connection.execute("SELECT * FROM leads WHERE site_status IN ('sem_site', 'site_ruim')").fetchall()
+        connection.close()
+
+        score = lambda lead: round(max(0, min((lead["nota"] or 0) - 4, 1)) * 40 + min(lead["num_avaliacoes"] or 0, 100) * .3 + (30 if lead["site_status"] == "sem_site" else 22))
+        leads = sorted(leads, key=score, reverse=True)[:max(1, min(int(params.get("limite", 30)), 200))]
+        maps_source = {str(row.get("place_id") or ""): row for row in rows}
+        output = []
+        for lead in leads:
+            source = maps_source.get(str(lead["place_id"]), {})
+            try:
+                checklist = json.loads(lead["site_checklist"]) if lead["site_checklist"] else None
+            except (json.JSONDecodeError, TypeError):
+                checklist = None
+            place_id = lead["place_id"]
+            output.append({
+                "nome": lead["nome"], "telefone": lead["telefone"], "cidade": lead["cidade"],
+                "categoria": lead["categoria"], "endereco": lead["endereco"], "site": lead["site_url"],
+                "instagram": lead["instagram_url"], "nota": lead["nota"], "avaliacoes": lead["num_avaliacoes"],
+                "placeId": place_id, "linkMaps": f"https://www.google.com/maps/search/?api=1&query_place_id={place_id}" if place_id else None,
+                "siteStatus": lead["site_status"], "siteProblemas": lead["site_problemas"],
+                "siteChecklist": checklist, "score": score(lead), "origem": "leadtrack",
+                "query": lead["query_origem"],
+            })
+        qualified = counts["novos_sem_site"] + counts["novos_site_ruim"]
+        metrics = {
+            "capturados": counts["total_no_csv"], "qualificados": qualified,
+            "descartados": counts["descartados_por_site_ok"] + counts["descartados_nota_baixa"] + counts["descartados_sem_telefone"],
+            "limiteDeAnalise": len(rows), "fonte": fonte,
+        }
+        return output, metrics
+
+
+def classificar_perfil(perfil: dict, nicho: str | None) -> dict:
+    comments = perfil.get("comentarios", [])
+    comments_text = "\n".join(f'- "{str(comment)[:500]}"' for comment in comments[:5]) or "(nenhum comentário capturado)"
+    contexto = (
+        f'O usuário procura especificamente leads do nicho "{nicho}". Priorize esse nicho e rebaixe perfis claramente fora dele.'
+        if nicho else "Priorize donos de pequenos negócios locais ou profissionais autônomos sem site próprio aparente."
+    )
+    system = """Você qualifica perfis do Instagram que comentaram em posts para uma operação brasileira que vende criação de sites. Responda somente JSON com as chaves prioridade (alta, media, baixa ou descartado), nicho, justificativa (1-2 frases) e sugestao_dm (2-4 frases casuais em primeira pessoa, somente para prioridade alta ou media). Descarte apenas perfis sem indício de negócio real."""
+    prompt = f"""{contexto}\n\nUsername: @{perfil.get('username')}\nNome: {perfil.get('full_name') or 'não informado'}\nBio: {perfil.get('biography') or 'não informada'}\nSeguidores: {perfil.get('seguidores') or 0}\nConta comercial: {'sim' if perfil.get('is_business_account') else 'não'}\nComentários no post:\n{comments_text}"""
+    return api("/api/interno/captura/classificar", {"sistema": system, "prompt": prompt, "perfil": perfil})
+
+
+def capturar_instagram(job: dict) -> tuple[list[dict], dict]:
+    params = job["entrada"]
+    post_url = params.get("postUrl", "")
+    parsed = urlparse(post_url)
+    if parsed.hostname not in {"instagram.com", "www.instagram.com", "m.instagram.com"}:
+        raise ValueError("Informe o link público de um post do Instagram.")
+    DATA_DIR.joinpath("instagram", "sessao").mkdir(parents=True, exist_ok=True)
+    DATA_DIR.joinpath("instagram", "comentarios").mkdir(parents=True, exist_ok=True)
+    progress = lambda stage, message, current=0, total=0: progresso(job["id"], stage, message, current, total)
+    progress("comentarios", "Buscando comentários do post…")
+    comments_file = raspar_comentarios.raspar_comentarios(post_url)
+    comentarios_data = json.loads(comments_file.read_text(encoding="utf-8"))
+    comentarios_brutos = comentarios_data.get("comentarios", [])
+    limite_perfis = max(1, min(int(params.get("limite", 200)), 500))
+    autores = list(dict.fromkeys(
+        str(comment.get("username") or "").strip()
+        for comment in comentarios_brutos
+        if str(comment.get("username") or "").strip()
+    ))[:limite_perfis]
+    autores_selecionados = set(autores)
+    comentarios_data["comentarios"] = [
+        comment for comment in comentarios_brutos
+        if str(comment.get("username") or "").strip() in autores_selecionados
+    ]
+    comments_file.write_text(json.dumps(comentarios_data, ensure_ascii=False, indent=2), encoding="utf-8")
+    profiles_file = comments_file.with_name(comments_file.stem + "_enriquecido.json")
+    interruption = None
+    try:
+        enriquecer_perfis.enriquecer_perfis(
+            comments_file,
+            callback_progresso=lambda i, total, username: progress("perfis", f"Enriquecendo @{username}.", i, total),
+        )
+    except enriquecer_perfis.AnaliseInterrompida as error:
+        interruption = str(error)
+    data = json.loads(profiles_file.read_text(encoding="utf-8")) if profiles_file.exists() else {"perfis": []}
+    profiles = data.get("perfis", [])
+    leads = []
+    descartados = 0
+    total = len(profiles)
+    for index, profile in enumerate(profiles, start=1):
+        username = str(profile.get("username") or "").strip().lstrip("@")
+        if not username or profile.get("is_private") or profile.get("erro"):
+            descartados += 1
+            continue
+        external = str(profile.get("external_url") or "").lower()
+        if external and not any(x in external for x in ("linktr.ee", "bio.site", "linkin.bio", "beacons.ai", "campsite.bio", "solo.to", "linkbio.co", "instagram.com")):
+            descartados += 1
+            continue
+        priority = None
+        niche = ""
+        reason = ""
+        dm = ""
+        try:
+            classification = classificar_perfil(profile, params.get("nichoAlvo"))
+            priority = classification.get("prioridade")
+            niche = classification.get("nicho") or ""
+            reason = classification.get("justificativa") or ""
+            dm = classification.get("sugestao_dm") or ""
+        except Exception as error:
+            interruption = f"A classificação por IA parou em @{username}; foram mantidos os perfis já classificados. Confira a conexão de IA: {error}"
+            break
+        leads.append({
+            "nome": profile.get("full_name") or f"@{username}",
+            "instagram": f"https://www.instagram.com/{username}/", "cidade": None,
+            "categoria": niche or params.get("nichoAlvo"), "site": None,
+            "siteStatus": None, "siteProblemas": None, "siteChecklist": None,
+            "nota": None, "avaliacoes": None, "placeId": None, "linkMaps": None,
+            "score": {"alta": 90, "media": 65, "baixa": 35, "descartado": 0}.get(priority),
+            "prioridade": priority, "justificativa": reason, "sugestaoDm": dm,
+            "seguidores": profile.get("seguidores"), "biografia": profile.get("biography"),
+            "comentarios": [str(comment)[:2000] for comment in profile.get("comentarios", [])[:100]], "origem": "instagram",
+        })
+        if priority == "descartado":
+            descartados += 1
+        progress("classificacao", f"Classificando @{username}.", index, total)
+    qualificados = sum(lead.get("prioridade") != "descartado" for lead in leads)
+    metrics = {
+        "capturados": len(comentarios_brutos),
+        "qualificados": qualificados, "descartados": descartados,
+        "aviso": interruption,
+    }
+    return leads, metrics
+
+
+def process_job(job: dict):
+    stop = threading.Event()
+    heartbeat = iniciar_heartbeat(job["id"], stop)
+    try:
+        with LOCK:
+            if job["canal"] == "MAPS":
+                leads, metrics = capturar_maps(job, job.get("config") or {})
+            else:
+                leads, metrics = capturar_instagram(job)
+        api(f"/api/interno/captura/trabalhos/{job['id']}/concluir", {"resultados": leads, **metrics}, timeout=45)
+    except Exception as error:
+        LOG.exception("falha no trabalho %s", job["id"])
+        try:
+            api(f"/api/interno/captura/trabalhos/{job['id']}/falhar", {"mensagem": str(error)[:500]})
+        except Exception:
+            LOG.exception("não foi possível registrar a falha do trabalho %s", job["id"])
+    finally:
+        stop.set()
+        heartbeat.join(timeout=1)
+
+
+def poll_jobs():
+    while True:
+        try:
+            job = api("/api/interno/captura/trabalhos/proximo", timeout=10)
+            if job and job.get("trabalho"):
+                process_job(job["trabalho"])
+                continue
+        except Exception as error:
+            LOG.warning("não foi possível consultar a fila do Garimpo: %s", error)
+        time.sleep(3)
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, format, *args):
+        LOG.info("%s - %s", self.address_string(), format % args)
+
+    def respond(self, status: int, body: dict):
+        payload = json.dumps(body, ensure_ascii=False).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(payload)))
+        self.send_header("Cache-Control", "no-store")
+        self.end_headers()
+        self.wfile.write(payload)
+
+    def do_GET(self):
+        if self.path == "/saude":
+            return self.respond(200, {"ok": True})
+        if self.path == "/sessao-instagram":
+            if self.headers.get("Authorization") != f"Bearer {TOKEN}" or not TOKEN:
+                return self.respond(401, {"erro": "nao_autorizado"})
+            sessions = list((DATA_DIR / "instagram" / "sessao").glob("session-*.json"))
+            return self.respond(200, {"temSessao": bool(sessions)})
+        self.respond(404, {"erro": "rota_inexistente"})
+
+    def do_POST(self):
+        if self.headers.get("Authorization") != f"Bearer {TOKEN}" or not TOKEN:
+            return self.respond(401, {"erro": "nao_autorizado"})
+        if self.path == "/teste":
+            return self.respond(200, {"ok": True})
+        if self.path != "/sessao-instagram":
+            return self.respond(404, {"erro": "rota_inexistente"})
+        try:
+            size = int(self.headers.get("Content-Length", "0"))
+            if size <= 0 or size > 2_000_000:
+                return self.respond(413, {"erro": "arquivo_invalido"})
+            data = json.loads(self.rfile.read(size))
+            filename = Path(str(data.get("filename", ""))).name
+            if not filename.startswith("session-") or not filename.endswith(".json"):
+                return self.respond(400, {"erro": "arquivo_de_sessao_invalido"})
+            payload = json.loads(data.get("conteudo", ""))
+            if not isinstance(payload, dict):
+                return self.respond(400, {"erro": "arquivo_de_sessao_invalido"})
+            directory = DATA_DIR / "instagram" / "sessao"
+            directory.mkdir(parents=True, exist_ok=True)
+            path = directory / filename
+            path.write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+            return self.respond(200, {"ok": True, "arquivo": filename})
+        except (ValueError, TypeError, json.JSONDecodeError) as error:
+            return self.respond(400, {"erro": str(error)})
+        except Exception:
+            LOG.exception("falha ao guardar a sessão do Instagram")
+            return self.respond(500, {"erro": "erro_interno"})
+
+
+if __name__ == "__main__":
+    if not TOKEN:
+        raise SystemExit("CAPTURA_TOKEN (ou RASTRO_TOKEN) é obrigatório.")
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    threading.Thread(target=poll_jobs, name="garimpo-poller", daemon=True).start()
+    server = ThreadingHTTPServer((HOST, PORT), Handler)
+    LOG.info("serviço de captura ouvindo em %s:%s; Garimpo em %s", HOST, PORT, APP_URL)
+    server.serve_forever()

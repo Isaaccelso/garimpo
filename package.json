@@ -27,6 +27,7 @@
     "@prisma/adapter-pg": "^7.10.1",
     "@prisma/client": "^7.10.1",
     "better-sqlite3": "^12.11.1",
+    "leaflet": "^1.9.4",
     "lucide-react": "^1.79.0",
     "next": "^16.4.6",
     "open-bot-avatar": "^0.4.0",
@@ -40,6 +41,7 @@
   },
   "devDependencies": {
     "@tailwindcss/postcss": "^4.3.5",
+    "@types/leaflet": "^1.9.23",
     "@types/node": "^26.6.7",
     "@types/pg": "^8.23.1",
     "@types/qrcode": "^1.5.6",

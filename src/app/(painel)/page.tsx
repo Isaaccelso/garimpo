@@ -42,8 +42,8 @@ export default async function VisaoGeral() {
   const acoes: { titulo: string; texto: string; href: string; icone: NomeIcone; destaque?: boolean }[] = [];
   if (responderam.length) acoes.push({ titulo: `${responderam.length === 4 ? "4+" : responderam.length} ${responderam.length === 1 ? "pessoa respondeu" : "pessoas responderam"}`, texto: responderam.map((r) => r.nome).join(", "), href: `/conversas?f=responderam&n=${responderam[0].id}`, icone: "mensagem", destaque: true });
   if (previasParadas.length) acoes.push({ titulo: `${previasParadas.length} ${previasParadas.length === 1 ? "prévia esperando" : "prévias esperando"} envio`, texto: previasParadas.map((r) => r.nome).join(", "), href: `/negocios/${previasParadas[0].id}`, icone: "previas" });
-  if (faltando.length) acoes.push({ titulo: `Falta ligar ${faltando.length === 1 ? "1 conexão" : `${faltando.length} conexões`}`, texto: faltando.map((g) => ({ checkout: "Checkout", whatsapp: "WhatsApp", rastro: "Rastro", email: "E-mail" })[g]).join(", "), href: `/conexoes?g=${faltando[0]}`, icone: "conexoes" });
-  acoes.push({ titulo: "Buscar negócios novos", texto: "Sem site e com nota boa costumam ser o melhor alvo.", href: "/rastro", icone: "rastro" });
+  if (faltando.length) acoes.push({ titulo: `Falta ligar ${faltando.length === 1 ? "1 conexão" : `${faltando.length} conexões`}`, texto: faltando.map((g) => ({ checkout: "Checkout", whatsapp: "WhatsApp", rastro: "Captura", email: "E-mail" })[g]).join(", "), href: `/conexoes?g=${faltando[0]}`, icone: "conexoes" });
+  acoes.push({ titulo: "Buscar negócios novos", texto: "O LeadTrack destaca negócios sem site ou com um site fraco.", href: "/captura", icone: "captura" });
 
   return (
     <>
@@ -64,8 +64,8 @@ export default async function VisaoGeral() {
             )}
           </p>
         </div>
-        <Link href="/rastro" className="btn btn-acao btn-lg">
-          <Icone nome="rastro" /> Buscar negócios
+        <Link href="/captura" className="btn btn-acao btn-lg">
+          <Icone nome="captura" /> Capturar leads
         </Link>
       </header>
 
@@ -150,7 +150,7 @@ export default async function VisaoGeral() {
             ))}
           </ol>
         ) : (
-          <Vazio icone="atividade" titulo="Nada aconteceu ainda" texto="Tudo que você ou um agente fizer aparece aqui, em tempo real." acao={<Link href="/rastro" className="btn btn-acao">Abrir o Rastro</Link>} />
+          <Vazio icone="atividade" titulo="Nada aconteceu ainda" texto="Tudo que você ou um agente fizer aparece aqui, em tempo real." acao={<Link href="/captura" className="btn btn-acao">Abrir captura de leads</Link>} />
         )}
       </section>
     </>

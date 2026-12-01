@@ -15,7 +15,7 @@ export const metadata = { title: "Instalação" };
 const PASSOS: { id: GrupoId | "pronto"; nome: string }[] = [
   { id: "checkout", nome: "Checkout" },
   { id: "whatsapp", nome: "WhatsApp" },
-  { id: "rastro", nome: "Rastro" },
+  { id: "rastro", nome: "Captura de leads" },
   { id: "email", nome: "E-mail" },
   { id: "pronto", nome: "Pronto" },
 ];
@@ -86,7 +86,7 @@ function Pronto({ resumo }: { resumo: Awaited<ReturnType<typeof resumoIntegracoe
   const itens: { g: GrupoId; nome: string; falta: string }[] = [
     { g: "checkout", nome: "Checkout", falta: "sem checkout, os links de pagamento ficam desligados" },
     { g: "whatsapp", nome: "WhatsApp", falta: "sem WhatsApp, as mensagens não saem" },
-    { g: "rastro", nome: "Rastro", falta: "sem Rastro, os negócios entram à mão ou pela API" },
+    { g: "rastro", nome: "captura de leads", falta: "sem o LeadTrack, os negócios entram à mão ou pela API" },
     { g: "email", nome: "E-mail", falta: "sem e-mail, o link de trocar senha aparece no terminal" },
   ];
   return (
@@ -120,7 +120,7 @@ function Pronto({ resumo }: { resumo: Awaited<ReturnType<typeof resumoIntegracoe
         <span className="text-[13px] font-semibold text-info">Ver →</span>
       </Link>
       <div className="mt-8 flex flex-wrap gap-3">
-        <Link href="/rastro" className="btn btn-acao btn-lg">
+        <Link href="/captura" className="btn btn-acao btn-lg">
           Buscar os primeiros negócios
         </Link>
         <Link href="/" className="btn btn-linha btn-lg">

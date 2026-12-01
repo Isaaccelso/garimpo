@@ -35,11 +35,15 @@ async function lerJson<T>(chave: string, padrao: T): Promise<T> {
 // ---------------------------------------------------------------- integrações
 
 /**
- * Rastro e WhatsApp (Baileys) vêm pré-ligados pelo .env que o `npm run setup`
+ * LeadTrack e WhatsApp (Baileys) vêm pré-ligados pelo .env que o `npm run setup`
  * escreve: assim funcionam na primeira vez, sem colar token nenhum.
  */
 function doAmbiente(g: GrupoId, p: string): Valores | null {
-  if (g === "rastro" && p === "rastro" && process.env.RASTRO_TOKEN) return { url: process.env.RASTRO_URL || "http://127.0.0.1:4310", token: process.env.RASTRO_TOKEN };
+  if (g === "rastro" && p === "rastro" && (process.env.CAPTURA_TOKEN || process.env.RASTRO_TOKEN)) return {
+    url: process.env.CAPTURA_URL || process.env.RASTRO_URL || "http://127.0.0.1:4310",
+    token: process.env.CAPTURA_TOKEN || process.env.RASTRO_TOKEN || "",
+    fonte: process.env.CAPTURA_FONTE || "scraper",
+  };
   if (g === "whatsapp" && p === "baileys" && process.env.WHATSAPP_TOKEN) return { url: process.env.WHATSAPP_URL || "http://127.0.0.1:4320", token: process.env.WHATSAPP_TOKEN };
   if (g === "voz" && p === "local" && process.env.VOZ_TOKEN) return { url: process.env.VOZ_URL || "http://127.0.0.1:4330", token: process.env.VOZ_TOKEN, voz: "dii", velocidade: "1.0" };
   return null;

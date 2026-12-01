@@ -80,13 +80,13 @@ export default async function Esteira({ searchParams }: { searchParams: Promise<
                 <Enviar className="btn btn-acao btn-lg">Cadastrar</Enviar>
               </Form>
             </Gaveta>
-            <Link href="/rastro" className="btn btn-acao">
-              <Icone nome="rastro" /> Buscar no Maps
+              <Link href="/captura" className="btn btn-acao">
+              <Icone nome="captura" /> Capturar leads
             </Link>
           </>
         }
       />
-      {cartoes.length ? <Quadro cartoes={cartoes} /> : <Vazio icone="esteira" titulo={q ? "Nada com esse nome." : "A esteira está vazia."} texto="Busque negócios no Rastro, cadastre à mão ou mande um agente criar pela API (POST /api/v1/negocios)." acao={<Link href="/rastro" className="btn btn-acao btn-sm">Abrir o Rastro</Link>} />}
+      {cartoes.length ? <Quadro cartoes={cartoes} /> : <Vazio icone="esteira" titulo={q ? "Nada com esse nome." : "A esteira está vazia."} texto="Capture negócios com o LeadTrack, cadastre à mão ou mande um agente criar pela API (POST /api/v1/negocios)." acao={<Link href="/captura" className="btn btn-acao btn-sm">Abrir captura de leads</Link>} />}
     </>
   );
 }

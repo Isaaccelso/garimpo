@@ -160,7 +160,7 @@ function StatusCard({ conexoes }: { conexoes: StatusConexoes }) {
   const itens: { id: keyof StatusConexoes; nome: string }[] = [
     { id: "checkout", nome: "Checkout" },
     { id: "whatsapp", nome: "WhatsApp" },
-    { id: "rastro", nome: "Rastro" },
+    { id: "rastro", nome: "Captura" },
     { id: "email", nome: "E-mail" },
   ];
   const ligadas = itens.filter((i) => conexoes[i.id]).length;
@@ -306,7 +306,7 @@ function Navegacao({ grupos, ativo, caminho, mini }: { grupos: Grupo[]; ativo: (
                         (mini ? (
                           <span className="num absolute right-1 top-1 grid h-4 min-w-4 place-items-center rounded-full bg-info px-1 text-[10px] text-white">{i.conta > 9 ? "9+" : i.conta}</span>
                         ) : (
-                          <span className={`num rounded-full px-1.5 text-[11px] leading-[18px] text-white ${i.href === "/rastro" ? "bg-acao" : "bg-info"}`}>{i.conta > 99 ? "99+" : i.conta}</span>
+                          <span className={`num rounded-full px-1.5 text-[11px] leading-[18px] text-white ${i.href === "/captura" ? "bg-acao" : "bg-info"}`}>{i.conta > 99 ? "99+" : i.conta}</span>
                         ))}
                       {mini && i.href === "/pedagio" && pedagioPendente ? <span className="pulso absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-[#e3ad35]" /> : null}
                     </Link>

@@ -60,7 +60,7 @@ Dentro do sistema, a seção **Pedágio** tem os mesmos links.
 
 Sistema de prospecção completo, aberto e grátis. Você baixa, sobe onde quiser (seu computador, uma VPS, a Vercel) e liga as suas próprias contas:
 
-- **Rastro** — acha negócios no Google Maps com um navegador de verdade.
+- **Captura de leads (LeadTrack)** — busca no Google Maps, verifica a qualidade dos sites, prioriza negócios e encontra potenciais clientes nos comentários do Instagram.
 - **Esteira** — cada negócio anda sozinho: encontrado → prévia pronta → contatado → respondeu → fechado.
 - **Prévias** — importe **qualquer página HTML** e ela vira modelo. Cada negócio ganha um link com o nome, telefone, nota e endereço dele.
 - **Conversas** — com cara de WhatsApp. QR code (Baileys), Evolution API, API oficial da Meta ou Z-API. Toda mensagem passa por travas (modo teste, limite por dia, intervalo entre mensagens frias) e pela lista negra. Áudio chega transcrito; dá para responder em voz.
@@ -84,13 +84,31 @@ Precisa do [Node.js 20.19+](https://nodejs.org) (Mac, Windows ou Linux).
 git clone https://github.com/matheusmongarde/garimpo.git
 cd garimpo
 npm install
-npm run setup     # escolhe o banco, gera o .env, instala Rastro e WhatsApp
-npm run tudo      # sobe o sistema + Rastro + WhatsApp
+npm run setup     # escolhe o banco, gera o .env e instala LeadTrack, WhatsApp e voz
+npm run tudo      # sobe o sistema + LeadTrack + WhatsApp + voz
 ```
 
-Abra **http://localhost:3000**. A primeira tela cria a sua conta (nome, e-mail, senha) e depois pergunta, um por vez, o checkout, o WhatsApp, o Rastro e o e-mail. Todo passo tem **pular por agora**: dá para ligar depois em **Conexões**.
+Abra **http://localhost:3000**. A primeira tela cria a sua conta (nome, e-mail, senha) e depois pergunta, um por vez, o checkout, o WhatsApp, a captura de leads e o e-mail. Todo passo tem **pular por agora**: dá para ligar depois em **Conexões**.
 
-> Sem paciência? `npm install && npm run dev` já funciona com banco local, sem setup nenhum. Rastro e WhatsApp você liga depois.
+> Sem paciência? `npm install && npm run dev` já funciona com banco local, sem setup nenhum. LeadTrack e WhatsApp você liga depois.
+
+### Captura LeadTrack
+
+No painel, abra **Captura** para buscar por consultas de nicho e cidade ou marcar áreas e raios no mapa. O pipeline verifica telefone, nota e site, remove negócios com site adequado e ordena os resultados por score. A fonte padrão no Docker é o `google-maps-scraper`; também dá para selecionar Google Places API em **Conexões → Captura**.
+
+Para analisar comentários do Instagram, conecte a IA em **Conexões → IA**. Gere uma sessão local com o ambiente Python instalado pelo setup e envie o JSON pela tela:
+
+```powershell
+# Windows
+servicos/captura/.venv/Scripts/python.exe servicos/captura/instagram/login.py seu_usuario
+```
+
+```bash
+# macOS/Linux
+servicos/captura/.venv/bin/python servicos/captura/instagram/login.py seu_usuario
+```
+
+O login e o 2FA ocorrem no computador onde o comando roda. Depois selecione um post público e o LeadTrack agrupa comentários por autor, enriquece perfis públicos, classifica com a IA conectada e importa os perfis qualificados. O uso da IA aparece em **Custos**. Se o Instagram interromper a sessão, os dados parciais ficam no volume do serviço.
 
 ## Banco de dados
 
@@ -113,7 +131,7 @@ npm run build
 npm i -g pm2 && pm2 start ecosystem.config.cjs && pm2 save
 ```
 
-Na VPS sem tela, o Rastro roda escondido (`GOOGLE_MAPS_HEADLESS=1`, já no `ecosystem.config.cjs`). Se o Google pedir captcha, rode uma busca com tela no seu computador para aquecer o perfil.
+Na VPS, o processo `garimpo-captura` é iniciado pelo PM2 junto com o painel. O Docker compila o scraper gosom durante o build. Para usar PM2 sem Docker, instale o scraper gosom ou escolha Google Places; defina `GOOGLE_MAPS_SCRAPER_BIN` no `.env` para apontar para o executável.
 
 ### Docker
 
@@ -128,7 +146,7 @@ docker compose up -d
 2. Importe o repositório na Vercel e crie as variáveis `DATABASE_URL` (Postgres) e `APP_SECRET` (32+ caracteres aleatórios).
 3. Deploy. Abra o site e crie a conta.
 
-O Rastro (navegador) e o WhatsApp por QR precisam de uma máquina ligada: rode-os no seu computador ou numa VPS e informe o endereço em **Conexões**. Ou use Evolution, Meta ou Z-API no WhatsApp, que não precisam de nada rodando.
+O serviço LeadTrack e o WhatsApp por QR precisam de uma máquina ligada: rode-os no seu computador ou numa VPS e informe o endereço em **Conexões**. Se o LeadTrack estiver em outra máquina, defina `GARIMPO_URL` no ambiente dele com o endereço público do painel. Ou use Evolution, Meta ou Z-API no WhatsApp, que não precisam de nada rodando.
 
 ## Modelos de prévia
 
@@ -156,7 +174,7 @@ O mapa (`GET /api/v1`) lista cada rota com exemplo. OpenAPI em `/api/v1/openapi.
 | Área | O que dá para fazer |
 | --- | --- |
 | Negócios | listar, criar (sem duplicar), editar, mover de etapa, anotar |
-| Rastro | buscar no Maps e já pôr na esteira |
+| Captura | enfileirar captura no Maps ou Instagram e consultar o resultado |
 | Prévias | criar/editar modelos, gerar prévia, mudar status |
 | Conversas | enviar texto ou áudio (com travas), ler respostas novas (com transcrição), todas as conversas, mudar as travas |
 | IA | ligar/desligar, sugerir, pedir para a IA escrever e mandar, aprovar rascunhos, clonar voz |
@@ -182,7 +200,7 @@ Em **Conexões**, cada provedor mostra o endereço para colar no painel dele. Pa
 | Comando | Faz |
 | --- | --- |
 | `npm run setup` | instalação guiada no terminal |
-| `npm run tudo` | sistema + Rastro + WhatsApp juntos (`-- --prod` em produção) |
+| `npm run tudo` | sistema + LeadTrack + WhatsApp + voz juntos (`-- --prod` em produção) |
 | `npm run dev` | só o sistema, em desenvolvimento |
 | `npm run build && npm start` | produção |
 | `npm run db` | aplica o banco depois de trocar a `DATABASE_URL` |
@@ -191,8 +209,9 @@ Em **Conexões**, cada provedor mostra o endereço para colar no painel dele. Pa
 ## Problemas comuns
 
 - **`better-sqlite3` não instala (npm 11 bloqueando scripts):** `npm approve-scripts better-sqlite3 prisma @prisma/engines` e `npm install` de novo.
-- **Rastro "fora do ar":** ele está rodando? `npm run tudo`, ou `npm start` dentro de `servicos/rastro`.
-- **Captcha do Google:** abra a janela do Chromium do Rastro e resolva. Diminua `RASTRO_LIMITE_HORA` no `servicos/rastro/.env`.
+- **LeadTrack "fora do ar":** confira se o ambiente Python de `servicos/captura` foi instalado por `npm run setup` e se `CAPTURA_URL` e `CAPTURA_TOKEN` apontam para o mesmo serviço.
+- **Scraper do Maps ausente localmente:** use a fonte Google Places ou instale o `google-maps-scraper` e defina `GOOGLE_MAPS_SCRAPER_BIN`. O Docker já compila e inclui o executável.
+- **Classificação do Instagram indisponível:** conecte uma IA em **Conexões → IA** e confira o limite de gastos em **Custos**.
 - **Imagem da tela de entrada:** troque `public/entrada.jpg` (ou use .png/.webp).
 - **Logo:** os arquivos ficam em `marca/` (símbolo em SVG) e `docs/` (PNG claro e escuro).
 
@@ -203,7 +222,7 @@ src/app/(painel)   telas do painel
 src/app/api/v1     API dos agentes
 src/lib            regras: conversa, travas, checkout, WhatsApp, prévias, lista negra, skills
 prisma/            banco (schema.base.prisma vira SQLite ou Postgres)
-servicos/rastro    buscador do Google Maps (Playwright)
+servicos/captura   serviço LeadTrack (Maps, diagnóstico de sites, Instagram)
 servicos/whatsapp  WhatsApp por QR code (Baileys)
 skills/            skills que entram na instalação
 ```

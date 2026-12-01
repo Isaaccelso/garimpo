@@ -2,8 +2,8 @@
 /**
  * npm run setup — prepara tudo no terminal, em qualquer sistema (Mac, Windows, Linux):
  *  1. escolhe o banco (SQLite local ou Postgres/Supabase)
- *  2. escreve o .env (segredo + tokens do Rastro e do WhatsApp)
- *  3. instala os serviços (Rastro e WhatsApp) e o Chromium do Rastro
+ *  2. escreve o .env (segredo + tokens dos serviços)
+ *  3. instala os serviços (LeadTrack, WhatsApp e voz)
  *  4. cria as tabelas
  * Depois: npm run tudo → abre http://localhost:3000 e termina no navegador.
  */
@@ -57,28 +57,36 @@ if (opcao === "2") {
 
 // 2. .env
 const APP_URL = await perguntar("\n  Endereço público (onde o sistema vai ficar)", atual.APP_URL || "http://localhost:3000");
+const capturaToken = atual.CAPTURA_TOKEN || atual.RASTRO_TOKEN || token();
+const capturaUrl = atual.CAPTURA_URL || atual.RASTRO_URL || "http://127.0.0.1:4310";
 const env = {
   DATABASE_URL,
   APP_SECRET: atual.APP_SECRET || token(),
   APP_URL,
-  RASTRO_URL: atual.RASTRO_URL || "http://127.0.0.1:4310",
-  RASTRO_TOKEN: atual.RASTRO_TOKEN || token(),
+  CAPTURA_URL: capturaUrl,
+  CAPTURA_TOKEN: capturaToken,
+  // aliases para instalações e agentes que ainda usam o nome anterior
+  RASTRO_URL: atual.RASTRO_URL || capturaUrl,
+  RASTRO_TOKEN: atual.RASTRO_TOKEN || capturaToken,
   WHATSAPP_URL: atual.WHATSAPP_URL || "http://127.0.0.1:4320",
   WHATSAPP_TOKEN: atual.WHATSAPP_TOKEN || token(),
   VOZ_URL: atual.VOZ_URL || "http://127.0.0.1:4330",
   VOZ_TOKEN: atual.VOZ_TOKEN || token(),
 };
 escreverEnv(".env", env, "# Gerado pelo npm run setup. Não suba este arquivo para o GitHub.\n");
-escreverEnv("servicos/rastro/.env", { RASTRO_PORT: new URL(env.RASTRO_URL).port || "4310", RASTRO_TOKEN: env.RASTRO_TOKEN, RASTRO_LIMITE_HORA: "20", RASTRO_MAX_RESULTADOS: "20", GOOGLE_MAPS_HEADLESS: lerEnv("servicos/rastro/.env").GOOGLE_MAPS_HEADLESS ?? "0" });
+escreverEnv("servicos/captura/.env", { CAPTURA_HOST: "127.0.0.1", CAPTURA_PORT: new URL(env.CAPTURA_URL).port || "4310", CAPTURA_TOKEN: env.CAPTURA_TOKEN, GARIMPO_URL: "http://127.0.0.1:3000", PROSPECCAO_DATA_DIR: path.join(raiz, "servicos/captura/dados") });
 escreverEnv("servicos/voz/.env", { VOZ_PORT: new URL(env.VOZ_URL).port || "4330", VOZ_TOKEN: env.VOZ_TOKEN });
 escreverEnv("servicos/whatsapp/.env", { WHATSAPP_PORT: new URL(env.WHATSAPP_URL).port || "4320", WHATSAPP_TOKEN: env.WHATSAPP_TOKEN, APP_URL: "http://127.0.0.1:3000" });
 console.log("\n  ✓ .env escrito (e os dos serviços, com os mesmos tokens)");
 
 // 3. Serviços
-if (await sim("\n  Instalar o Rastro (busca no Google Maps, baixa o Chromium ~150 MB)?")) {
-  rodar("npm install --no-audit --no-fund", path.join(raiz, "servicos/rastro"));
-  rodar("npx playwright install chromium", path.join(raiz, "servicos/rastro"));
-  console.log("  ✓ Rastro pronto");
+if (await sim("\n  Instalar LeadTrack (serviço Python de captura e qualificação)?")) {
+  const pastaCaptura = path.join(raiz, "servicos/captura");
+  const python = process.platform === "win32" ? "py -3" : "python3";
+  rodar(`${python} -m venv .venv`, pastaCaptura);
+  const pythonVenv = process.platform === "win32" ? ".venv\\Scripts\\python.exe" : ".venv/bin/python";
+  rodar(`${pythonVenv} -m pip install -r requirements.txt`, pastaCaptura);
+  console.log("  ✓ LeadTrack pronto. O scraper do Maps vem no Docker; no computador, escolha Places ou configure GOOGLE_MAPS_SCRAPER_BIN.");
 }
 if (await sim("  Instalar o WhatsApp por QR code (Baileys)?")) {
   rodar("npm install --no-audit --no-fund", path.join(raiz, "servicos/whatsapp"));
@@ -97,7 +105,7 @@ rodar("node scripts/db.mjs");
 console.log(`
   Tudo pronto.
 
-    npm run tudo     sobe o sistema + Rastro + WhatsApp
+    npm run tudo     sobe o sistema + LeadTrack + WhatsApp + voz
     npm run dev      só o sistema
 
   Abra ${APP_URL} e crie a sua conta.
