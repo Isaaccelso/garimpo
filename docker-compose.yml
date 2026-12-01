@@ -6,14 +6,14 @@ services:
     env_file: .env
     environment:
       DATABASE_URL: ${DATABASE_URL:-file:./dados/garimpo.db}
-      CAPTURA_URL: http://rastro:4310
+      CAPTURA_URL: http://captura:4310
       CAPTURA_TOKEN: ${CAPTURA_TOKEN:-${RASTRO_TOKEN:-}}
       WHATSAPP_URL: http://whatsapp:4320
       VOZ_URL: http://voz:4330
     ports: ["3000:3000"]
     volumes: ["dados:/app/dados"]
     restart: unless-stopped
-  rastro:
+  captura:
     build: ./servicos/captura
     environment:
       CAPTURA_TOKEN: ${CAPTURA_TOKEN:-${RASTRO_TOKEN:-}}
