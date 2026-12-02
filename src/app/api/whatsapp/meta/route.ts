@@ -1,3 +1,5 @@
+import { loggedRoute } from "@/lib/observability-next";
+import { failure, observedFetch } from "@/lib/observability";
 import { createHmac } from "node:crypto";
 
 import { integracao } from "@/lib/config";
@@ -8,7 +10,7 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 120;
 
 /** Verificação do webhook (a Meta chama com hub.challenge). */
-export async function GET(req: Request) {
+async function handleGET(req: Request) {
   const u = new URL(req.url).searchParams;
   const v = await integracao("whatsapp", "meta");
   if (u.get("hub.mode") === "subscribe" && v?.verifyToken && u.get("hub.verify_token") === String(v.verifyToken)) return new Response(u.get("hub.challenge") ?? "");
@@ -19,7 +21,7 @@ type Corpo = { entry?: { changes?: { value?: { messages?: { id: string; from: st
 
 const GRAPH = "https://graph.facebook.com/v21.0";
 
-export async function POST(req: Request) {
+async function handlePOST(req: Request) {
   const bruto = await req.text();
   const v = await integracao("whatsapp", "meta");
   if (!v) return Response.json({ ok: false }, { status: 404 });
@@ -46,9 +48,9 @@ export async function POST(req: Request) {
             ? {
                 mime: m.audio.mime_type ?? "audio/ogg",
                 buscar: async () => {
-                  const info = (await (await fetch(`${GRAPH}/${m.audio!.id}`, { headers: auth, signal: AbortSignal.timeout(15_000) })).json()) as { url?: string };
+                  const info = (await (await observedFetch('webhook_or_capture.http', `${GRAPH}/${m.audio!.id}`, { headers: auth, signal: AbortSignal.timeout(15_000) })).json()) as { url?: string };
                   if (!info.url) throw new Error("Meta: áudio sem URL");
-                  const r = await fetch(info.url, { headers: auth, signal: AbortSignal.timeout(30_000) });
+                  const r = await observedFetch('webhook_or_capture.http', info.url, { headers: auth, signal: AbortSignal.timeout(30_000) });
                   if (!r.ok) throw new Error(`Meta: áudio indisponível (${r.status})`);
                   return Buffer.from(await r.arrayBuffer());
                 },
@@ -58,3 +60,6 @@ export async function POST(req: Request) {
       }
   return Response.json({ ok: true });
 }
+
+export const GET = loggedRoute("/api/whatsapp/meta", handleGET);
+export const POST = loggedRoute("/api/whatsapp/meta", handlePOST);

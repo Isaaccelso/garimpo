@@ -1,3 +1,5 @@
+import { loggedRoute } from "@/lib/observability-next";
+import { failure, observedFetch } from "@/lib/observability";
 import { assinaturaVendriaValida, conferirPagamento } from "@/lib/checkout";
 import { integracao } from "@/lib/config";
 import { db } from "@/lib/db";
@@ -11,7 +13,7 @@ type EventoVendria = {
   data?: { order?: { id?: string } };
 };
 
-export async function POST(req: Request) {
+async function handlePOST(req: Request) {
   const v = await integracao("checkout", "vendria");
   if (!v) return Response.json({ ok: false }, { status: 404 });
   if (!v.webhookSecret) return Response.json({ ok: false }, { status: 404 });
@@ -39,3 +41,5 @@ export async function POST(req: Request) {
   if (cobranca) await conferirPagamento(cobranca.id);
   return Response.json({ ok: true });
 }
+
+export const POST = loggedRoute("/api/webhooks/vendria", handlePOST);

@@ -1,10 +1,12 @@
+import { loggedRoute } from "@/lib/observability-next";
+import { failure, observedFetch } from "@/lib/observability";
 import { assinaturaStripeValida, conferirPagamento } from "@/lib/checkout";
 import { integracao } from "@/lib/config";
 import { db } from "@/lib/db";
 
 export const dynamic = "force-dynamic";
 
-export async function POST(req: Request) {
+async function handlePOST(req: Request) {
   const bruto = await req.text();
   const v = await integracao("checkout", "stripe");
   if (!v) return Response.json({ ok: false }, { status: 404 });
@@ -19,3 +21,5 @@ export async function POST(req: Request) {
   if (c) await conferirPagamento(c.id);
   return Response.json({ ok: true });
 }
+
+export const POST = loggedRoute("/api/webhooks/stripe", handlePOST);
