@@ -129,6 +129,16 @@ export const GRUPOS: Grupo[] = [
         ],
       },
       {
+        id: "whatsmiau",
+        nome: "Whatsmiau Cloud",
+        resumo: "API hospedada de WhatsApp com instâncias e endpoints compatíveis com Evolution. Use sua API key e o nome da instância.",
+        ondePegar: { texto: "Documentação de integração", link: "https://whatsmiau.dev/docs/getting-started" },
+        campos: [
+          { id: "apiKey", rotulo: "API key", secreto: true, dica: "Crie uma chave em Dashboard → API Keys. Ela é enviada no header apikey." },
+          { id: "instancia", rotulo: "Nome da instância", exemplo: "minha-instancia", dica: "O instanceName definido ao criar a instância." },
+        ],
+      },
+      {
         id: "meta",
         nome: "API oficial da Meta",
         resumo: "WhatsApp Cloud API. Sem risco de bloqueio, mas a 1ª mensagem precisa de template aprovado.",
