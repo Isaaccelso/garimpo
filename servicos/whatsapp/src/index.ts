@@ -1,3 +1,5 @@
+import { beginHttp, responseContext, logEvent, errorCode, addContext } from "./observability.js";
+import { randomUUID as logUUID } from "node:crypto";
 /**
  * WhatsApp do Garimpo — serviço local (127.0.0.1 por padrão; WHATSAPP_HOST=0.0.0.0 no Docker).
  *
@@ -99,13 +101,13 @@ async function conectar() {
         qr = null;
         tentativas = 0;
         numero = s.user?.id ? digitos(s.user.id.split(":")[0]!.split("@")[0]!) : null;
-        console.log(`[whatsapp] conectado como ${numero ?? "?"}`);
+        logEvent("connection.changed", { state: "connected" });
       }
       if (u.connection === "close") {
         const codigo = (u.lastDisconnect?.error as { output?: { statusCode?: number } } | undefined)?.output?.statusCode;
         sock = null;
         if (codigo === DisconnectReason.loggedOut || codigo === DisconnectReason.badSession) {
-          console.log("[whatsapp] sessão encerrada no celular; apagando sessão salva");
+          logEvent("connection.changed", { state: "logged_out", disconnect_code: codigo }, true);
           await fs.rm(SESSAO_DIR, { recursive: true, force: true });
           estado = "desconectado";
           qr = null;
@@ -122,14 +124,14 @@ async function conectar() {
         estado = "reconectando";
         tentativas += 1;
         const espera = Math.min(60_000, 2_000 * 2 ** Math.min(tentativas, 5));
-        console.log(`[whatsapp] caiu (código ${codigo ?? "?"}); reconectando em ${Math.round(espera / 1000)} s`);
-        setTimeout(() => { void conectar(); }, espera);
+        logEvent("connection.changed", { state: "reconnecting", disconnect_code: codigo, retry_count: tentativas, retry_delay_ms: espera }, true);
+        setTimeout(() => { void conectar().catch(e => logEvent("connection.failed", { error: { code: errorCode(e) } }, true)); }, espera);
       }
     });
 
     s.ev.on("messages.upsert", ({ messages, type }) => {
       if (type !== "notify" && type !== "append") return;
-      for (const m of messages) void repassar(s, m);
+      for (const m of messages) void repassar(s, m).catch(e => logEvent("inbound.failed", { error: { code: errorCode(e) } }, true));
     });
   } finally {
     iniciando = false;
@@ -200,7 +202,7 @@ async function repassar(s: WASocket, m: WAMessage) {
       const buf = (await downloadMediaMessage(m, "buffer", {}, { logger: log, reuploadRequest: s.updateMediaMessage })) as Buffer;
       if (buf.length <= 10_000_000) audio = { base64: buf.toString("base64"), mimetype: am?.mimetype ?? "audio/ogg; codecs=opus" };
     } catch (e) {
-      console.error("[whatsapp] não consegui baixar o áudio:", e instanceof Error ? e.message : e);
+      logEvent("audio.download.failed", { error: { code: errorCode(e) } }, true);
     }
   }
   await avisarApp("/api/whatsapp/baileys", {
@@ -218,19 +220,28 @@ async function repassar(s: WASocket, m: WAMessage) {
 
 /** POST na Garimpo com o token; tenta de novo por até ~2 min se ela estiver fora. */
 async function avisarApp(caminho: string, corpo: unknown, tentativasMax = 6) {
+  const request_id = logUUID();
+  const started = performance.now();
+  let upstream_status: number | undefined;
+  let lastError = "network_error";
   for (let i = 0; i < tentativasMax; i++) {
     try {
       const r = await fetch(`${APP_URL}${caminho}`, {
         method: "POST",
-        headers: { "content-type": "application/json", "x-whatsapp-token": TOKEN },
+        headers: { "content-type": "application/json", "x-whatsapp-token": TOKEN, "x-request-id": request_id },
         body: JSON.stringify(corpo),
         signal: AbortSignal.timeout(60_000),
       });
-      if (r.ok || (r.status >= 400 && r.status < 500)) return r.ok;
-    } catch { /* Garimpo fora do ar: tenta de novo */ }
+      upstream_status = r.status;
+      lastError = "upstream_http_" + r.status;
+      if (r.ok || (r.status >= 400 && r.status < 500)) {
+        logEvent("webhook.forward.completed", { request_id, upstream_status, attempts: i + 1, duration_ms: Math.round(performance.now() - started), ...(!r.ok ? { error: { code: lastError } } : {}) }, !r.ok);
+        return r.ok;
+      }
+    } catch (e) { lastError = errorCode(e); }
     await dorme(2_000 * 2 ** i);
   }
-  console.error(`[whatsapp] não consegui avisar a Garimpo (${caminho})`);
+  logEvent("webhook.forward.completed", { request_id, upstream_status, attempts: tentativasMax, duration_ms: Math.round(performance.now() - started), error: { code: lastError } }, true);
   return false;
 }
 
@@ -301,6 +312,7 @@ class HttpError extends Error {
 }
 
 function responder(res: http.ServerResponse, status: number, body: unknown) {
+  responseContext(res, body);
   const payload = JSON.stringify(body);
   res.writeHead(status, { "content-type": "application/json; charset=utf-8", "content-length": Buffer.byteLength(payload), "cache-control": "no-store" });
   res.end(payload);
@@ -373,18 +385,19 @@ async function tratar(req: http.IncomingMessage, res: http.ServerResponse) {
 }
 
 const server = http.createServer((req, res) => {
+  beginHttp(req, res);
   tratar(req, res).catch((erro) => {
     if (erro instanceof HttpError) return responder(res, erro.status, erro.body);
-    console.error("[whatsapp] erro:", erro);
+    addContext(res, { error: { code: errorCode(erro) } });
     if (!res.headersSent) responder(res, 500, { motivo: "erro_interno" });
   });
 });
 server.headersTimeout = 30_000;
 
 server.listen(PORT, HOST, async () => {
-  console.log(`[whatsapp] ouvindo em http://${HOST}:${PORT} · Garimpo em ${APP_URL}`);
-  if (!TOKEN) console.warn("[whatsapp] WHATSAPP_TOKEN não definido: todas as rotas com token responderão 401.");
-  if (await temSessaoSalva()) void conectar();
+  logEvent("system.started", { port: PORT });
+  if (!TOKEN) logEvent("configuration.invalid", { error: { code: "whatsapp_token_missing" } }, true);
+  if (await temSessaoSalva()) void conectar().catch(e => logEvent("connection.failed", { error: { code: errorCode(e) } }, true));
 });
 
 async function desligar() {
