@@ -13,6 +13,7 @@ import { ativo, enderecoPublico } from "@/lib/config";
 import { db } from "@/lib/db";
 import { AGENTES, brl, ETAPAS, MOTIVOS, NOME_ETAPA, NOME_MOTIVO, ordemEtapa, type Etapa, type Motivo } from "@/lib/etapas";
 import { marcacoes, VARIAVEIS } from "@/lib/modelos";
+import { linkGoogleMaps } from "@/lib/maps";
 import { numeroLegivel } from "@/lib/telefone";
 
 export const metadata = { title: "Negócio" };
@@ -272,7 +273,7 @@ export default async function Negocio({ params }: { params: Promise<{ id: string
               {n.endereco && (
                 <li className="flex items-start gap-3">
                   <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-tinta-3" />
-                  <a href={linkMaps} target="_blank" rel="noreferrer" className="hover:underline">
+                  <a href={linkGoogleMaps(n)} target="_blank" rel="noopener noreferrer" className="hover:underline">
                     {n.endereco}
                   </a>
                 </li>

@@ -266,7 +266,7 @@ def capturar_maps(job: dict, config: dict) -> tuple[list[dict], dict]:
                 checklist = json.loads(lead["site_checklist"]) if lead["site_checklist"] else None
             except (json.JSONDecodeError, TypeError):
                 checklist = None
-            place_id = source.get("place_id") or None
+            place_id = lead["place_id"] or source.get("place_id") or None
             output.append({
                 "nome": lead["nome"], "telefone": lead["telefone"], "cidade": lead["cidade"],
                 "categoria": lead["categoria"], "endereco": lead["endereco"], "site": lead["site_url"],
