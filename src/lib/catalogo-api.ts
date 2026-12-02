@@ -13,6 +13,8 @@ export const ROTAS: RotaApi[] = [
   { area: "negocios", metodo: "DELETE", caminho: "/api/v1/negocios/{id}", faz: "Apaga o negócio e tudo dele." },
   { area: "negocios", metodo: "POST", caminho: "/api/v1/negocios/{id}/etapa", faz: "Move de etapa. FECHADO aceita valorFechado em centavos; DESCARTADO aceita motivo.", corpo: { etapa: "DESCARTADO", motivo: "sem_interesse|nao_respondeu|sem_whatsapp|fora_do_perfil|outro", valorFechado: 49700 } },
   { area: "negocios", metodo: "POST", caminho: "/api/v1/negocios/{id}/notas", faz: "Anota algo no histórico.", corpo: { texto: "Dono só atende depois das 18h." } },
+  { area: "negocios", metodo: "PATCH", caminho: "/api/v1/negocios/{id}/notas/{eventoId}", faz: "Edita uma anotação do histórico (somente eventos NOTA).", corpo: { texto: "Dono atende depois das 17h." } },
+  { area: "negocios", metodo: "DELETE", caminho: "/api/v1/negocios/{id}/notas/{eventoId}", faz: "Exclui uma anotação do histórico (somente eventos NOTA)." },
   // Captura LeadTrack
   { area: "captura", metodo: "GET", caminho: "/api/v1/capturas", faz: "Lista suas últimas capturas, etapas e resultados." },
   { area: "captura", metodo: "POST", caminho: "/api/v1/capturas", faz: "Enfileira uma captura LeadTrack. Maps: {canal: MAPS, modo: texto|mapa, queries ou nichos+areas, fonte, limite}. Instagram: {canal: INSTAGRAM, postUrl, nichoAlvo, limite}; exige sessão Instagram e conexão de IA.", corpo: { canal: "MAPS", modo: "texto", fonte: "scraper", queries: ["barbearia em Campinas", "dentista em Valinhos"], limite: 30 } },
