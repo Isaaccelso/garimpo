@@ -1,3 +1,5 @@
+import { loggedRoute } from "@/lib/observability-next";
+import { failure, observedFetch } from "@/lib/observability";
 import { assinaturaMercadoPagoValida, conferirPagamento } from "@/lib/checkout";
 import { integracao } from "@/lib/config";
 import { db } from "@/lib/db";
@@ -5,7 +7,7 @@ import { db } from "@/lib/db";
 export const dynamic = "force-dynamic";
 
 /** Mercado Pago avisa: busca o pagamento na API e confirma a cobrança. */
-export async function POST(req: Request) {
+async function handlePOST(req: Request) {
   const url = new URL(req.url);
   const corpo = (await req.json().catch(() => ({}))) as { type?: string; action?: string; data?: { id?: string | number } };
   const tipo = corpo.type ?? url.searchParams.get("type") ?? url.searchParams.get("topic");
@@ -17,7 +19,7 @@ export async function POST(req: Request) {
   if (v.webhookSecret && !assinaturaMercadoPagoValida(String(v.webhookSecret), req.headers.get("x-signature"), req.headers.get("x-request-id"), url.searchParams.get("data.id") ?? id)) {
     return Response.json({ ok: false, erro: "assinatura" }, { status: 401 });
   }
-  const r = await fetch(`https://api.mercadopago.com/v1/payments/${encodeURIComponent(id)}`, { headers: { authorization: `Bearer ${v.accessToken}` }, cache: "no-store" });
+  const r = await observedFetch('webhook_or_capture.http', `https://api.mercadopago.com/v1/payments/${encodeURIComponent(id)}`, { headers: { authorization: `Bearer ${v.accessToken}` }, cache: "no-store" });
   if (!r.ok) return Response.json({ ok: true, aviso: "pagamento não encontrado" });
   const p = (await r.json()) as { external_reference?: string; status?: string };
   if (!p.external_reference) return Response.json({ ok: true });
@@ -27,3 +29,5 @@ export async function POST(req: Request) {
   else if (p.status === "pending" || p.status === "in_process") await db.cobranca.updateMany({ where: { id: c.id, status: "ABERTA" }, data: { status: "PENDENTE" } });
   return Response.json({ ok: true });
 }
+
+export const POST = loggedRoute("/api/webhooks/mercadopago", handlePOST);

@@ -1,4 +1,4 @@
-import { enrich, id, failure } from "@/lib/observability";
+import { enrich, id as logId, failure } from "@/lib/observability";
 import "server-only";
 
 import { NextResponse } from "next/server";
@@ -34,7 +34,7 @@ export async function criarCaptura(usuarioId: string, entrada: NovaCaptura) {
   const captura = await db.buscaCaptura.create({
     data: { usuarioId, canal: entrada.canal, fonte, parametros: JSON.stringify(parametros), status: "FILA", etapa: "aguardando", mensagem: "Aguardando o serviço de captura.", resultados: "[]" },
   });
-  enrich({ capture_id: id(captura.id), channel: captura.canal, capture_status: 'FILA' });
+  enrich({ capture_id: logId(captura.id), channel: captura.canal, capture_status: 'FILA' });
   return { captura: resumirCaptura(captura), jaExistia: false };
 }
 
@@ -121,7 +121,7 @@ export async function reivindicarCaptura() {
   let entrada: Record<string, unknown> = {};
   try { entrada = JSON.parse(trabalho.parametros); } catch { /* a validação da criação impede isso */ }
   const config = provider?.valores ?? {};
-  enrich({ capture_id: id(trabalho.id), channel: trabalho.canal, capture_status: 'BUSCANDO', force_keep: true });
+  enrich({ capture_id: logId(trabalho.id), channel: trabalho.canal, capture_status: 'BUSCANDO', force_keep: true });
   return {
     id: trabalho.id,
     canal: trabalho.canal,
@@ -221,12 +221,12 @@ export async function concluirCaptura(id: string, dados: Record<string, unknown>
   const aviso = typeof dados.aviso === "string" && dados.aviso ? dados.aviso.slice(0, 450) : null;
   const mensagem = `${importados} lead(s) novo(s) na esteira. ${metrics.capturados} registro(s) capturado(s); ${metrics.qualificados} passaram pela qualificação.${aviso ? ` ${aviso}` : ""}`;
   await db.buscaCaptura.update({ where: { id }, data: { status: "CONCLUIDA", etapa: "concluida", mensagem, ...metrics, resultados: JSON.stringify(saida), heartbeatEm: new Date(), finalizadoEm: new Date() } });
-  enrich({ capture_id: id, capture_status: 'CONCLUIDA', ...metrics });
+  enrich({ capture_id: logId(id), capture_status: 'CONCLUIDA', ...metrics });
   return { achou: true, importados, resultados: saida };
 }
 
 export async function falharCaptura(id: string, mensagem: string) {
-  enrich({ capture_id: id, capture_status: 'ERRO' });
+  enrich({ capture_id: logId(id), capture_status: 'ERRO' });
   failure('capture.job', mensagem, 'capture_failed');
   return db.buscaCaptura.updateMany({ where: { id, status: "BUSCANDO" }, data: { status: "ERRO", etapa: "erro", mensagem: mensagem.slice(0, 500), finalizadoEm: new Date(), heartbeatEm: new Date() } });
 }
