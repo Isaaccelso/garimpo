@@ -77,28 +77,28 @@ function baileys(v: Valores): ClienteWhatsapp {
 
 // ------------------------------------------------------------------ Evolution API (v2)
 
-function evolution(v: Valores): ClienteWhatsapp {
-  const base = sem(String(v.url || ""));
+function evolution(v: Valores, provedor: "evolution" | "whatsmiau" = "evolution"): ClienteWhatsapp {
+  const base = sem(String(v.url || (provedor === "whatsmiau" ? "https://api.whatsmiau.dev/v2" : "")));
   const inst = encodeURIComponent(String(v.instancia || ""));
   const h = { "content-type": "application/json", apikey: String(v.apiKey || "") };
   return {
-    id: "evolution",
+    id: provedor,
     async situacao() {
       try {
         const r = await http<{ instance?: { state?: string } }>(`${base}/instance/connectionState/${inst}`, { headers: h, timeoutMs: 6000 });
         const s = r.instance?.state;
-        return { provedor: "evolution", estado: s === "open" ? "conectado" : s === "connecting" ? "aguardando_qr" : "desconectado", qr: null, numero: null };
+        return { provedor, estado: s === "open" ? "conectado" : s === "connecting" ? "aguardando_qr" : "desconectado", qr: null, numero: null };
       } catch (e) {
-        return fora("evolution", e instanceof Error ? e.message : String(e));
+        return fora(provedor, e instanceof Error ? e.message : String(e));
       }
     },
     async conectar() {
       const r = await http<{ base64?: string }>(`${base}/instance/connect/${inst}`, { headers: h });
-      return { provedor: "evolution", estado: r.base64 ? "aguardando_qr" : "conectado", qr: r.base64 ?? null, numero: null };
+      return { provedor, estado: r.base64 ? "aguardando_qr" : "conectado", qr: r.base64 ?? null, numero: null };
     },
     async desconectar() {
       await http(`${base}/instance/logout/${inst}`, { method: "DELETE", headers: h }).catch(() => null);
-      return { provedor: "evolution", estado: "desconectado", qr: null, numero: null };
+      return { provedor, estado: "desconectado", qr: null, numero: null };
     },
     async verificar(numero) {
       for (const n of variantes(numero)) {
@@ -115,7 +115,7 @@ function evolution(v: Valores): ClienteWhatsapp {
         body: JSON.stringify({ number: destino.split("@")[0], text: texto, delay: Math.min(8000, 1500 + texto.length * 35) }),
         timeoutMs: 45_000,
       });
-      if (!r.key?.id) throw new Error("A Evolution não devolveu o id da mensagem");
+      if (!r.key?.id) throw new Error("A API não devolveu o id da mensagem");
       return { id: r.key.id, em: new Date() };
     },
     async enviarAudio(destino, audio) {
@@ -125,10 +125,15 @@ function evolution(v: Valores): ClienteWhatsapp {
         body: JSON.stringify({ number: destino.split("@")[0], audio: audio.toString("base64"), encoding: true, delay: 3000 }),
         timeoutMs: 90_000,
       });
-      if (!r.key?.id) throw new Error("A Evolution não devolveu o id do áudio");
+      if (!r.key?.id) throw new Error("A API não devolveu o id do áudio");
       return { id: r.key.id, em: new Date() };
     },
   };
+}
+
+
+function whatsmiau(v: Valores): ClienteWhatsapp {
+  return evolution(v, "whatsmiau");
 }
 
 // ------------------------------------------------------------------ Meta (Cloud API)
@@ -234,7 +239,7 @@ function zapi(v: Valores): ClienteWhatsapp {
   };
 }
 
-const FABRICAS: Record<string, (v: Valores) => ClienteWhatsapp> = { baileys, evolution, meta, zapi };
+const FABRICAS: Record<string, (v: Valores) => ClienteWhatsapp> = { baileys, evolution, whatsmiau, meta, zapi };
 
 export function clienteDe(provedor: string, v: Valores): ClienteWhatsapp {
   const f = FABRICAS[provedor];
