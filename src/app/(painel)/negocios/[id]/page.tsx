@@ -29,6 +29,19 @@ export default async function Negocio({ params }: { params: Promise<{ id: string
     },
   });
   if (!n) notFound();
+  // Recria o link também para fichas antigas gravadas sem o parâmetro query.
+  const mapsParams = new URLSearchParams({
+    api: "1",
+    query: [n.nome, n.endereco || n.cidade].filter(Boolean).join(", "),
+  });
+  const placeId = n.placeId?.trim();
+  // O pipeline antigo podia gravar input_id (UUID ou garimpo-texto-N) como placeId.
+  if (placeId && /^[A-Za-z0-9_-]{10,}$/.test(placeId) &&
+      !/^garimpo-texto-/i.test(placeId) && !/^\d+$/.test(placeId) &&
+      !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(placeId)) {
+    mapsParams.set("query_place_id", placeId);
+  }
+  const linkMaps = `https://www.google.com/maps/search/?${mapsParams.toString()}`;
   const [modelos, base, checkout] = await Promise.all([db.modelo.findMany({ where: { ativo: true }, orderBy: { atualizadoEm: "desc" }, select: { id: true, nome: true, html: true } }), enderecoPublico(), ativo("checkout")]);
   const padrao = new Set<string>(VARIAVEIS.map((v) => v.id));
   const listaModelos = modelos.map((m) => ({ id: m.id, nome: m.nome, extras: marcacoes(m.html).filter((v) => !padrao.has(v)) }));

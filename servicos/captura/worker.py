@@ -163,6 +163,16 @@ def canonical_row(row: dict) -> dict:
     }
 
 
+def link_google_maps(nome: str | None, endereco: str | None, cidade: str | None, place_id: str | None) -> str | None:
+    query = ", ".join(value.strip() for value in (nome, endereco or cidade) if value and value.strip())
+    if not query:
+        return None
+    params = {"api": "1", "query": query}
+    if place_id and place_id.strip():
+        params["query_place_id"] = place_id.strip()
+    return "https://www.google.com/maps/search/?" + urlencode(params)
+
+
 def capturar_maps(job: dict, config: dict) -> tuple[list[dict], dict]:
     global WORK_ID
     WORK_ID = job["id"]
@@ -256,15 +266,12 @@ def capturar_maps(job: dict, config: dict) -> tuple[list[dict], dict]:
                 checklist = json.loads(lead["site_checklist"]) if lead["site_checklist"] else None
             except (json.JSONDecodeError, TypeError):
                 checklist = None
-            place_id = lead["place_id"]
-            maps_params = {"api": "1", "query": ", ".join(str(value).strip() for value in (lead["nome"], lead["endereco"], lead["cidade"]) if value and str(value).strip())}
-            if place_id:
-                maps_params["query_place_id"] = place_id
+            place_id = lead["place_id"] or source.get("place_id") or None
             output.append({
                 "nome": lead["nome"], "telefone": lead["telefone"], "cidade": lead["cidade"],
                 "categoria": lead["categoria"], "endereco": lead["endereco"], "site": lead["site_url"],
                 "instagram": lead["instagram_url"], "nota": lead["nota"], "avaliacoes": lead["num_avaliacoes"],
-                "placeId": place_id, "linkMaps": f"https://www.google.com/maps/search/?{urlencode(maps_params)}",
+                "placeId": place_id, "linkMaps": link_google_maps(lead["nome"], lead["endereco"], lead["cidade"], place_id),
                 "siteStatus": lead["site_status"], "siteProblemas": lead["site_problemas"],
                 "siteChecklist": checklist, "score": score(lead), "origem": "leadtrack",
                 "query": lead["query_origem"],
