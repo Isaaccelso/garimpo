@@ -6,7 +6,9 @@ import { autorizadoCaptura, concluirCaptura } from "@/lib/capturas";
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
 
-export async function POST(req: Request, ctx: RouteContext<"/api/interno/captura/trabalhos/[id]/concluir">) {
+type RouteParams = { params: Promise<{ id: string }> };
+
+export async function POST(req: Request, ctx: RouteParams) {
   if (!autorizadoCaptura(req)) return NextResponse.json({ ok: false }, { status: 401 });
   const { id } = await ctx.params;
   try {
