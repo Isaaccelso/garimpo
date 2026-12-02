@@ -1,3 +1,4 @@
+import { observe, provider } from "@/lib/observability";
 import "server-only";
 
 import type { GrupoId } from "@/lib/catalogo";
@@ -10,6 +11,10 @@ import { clienteDe } from "@/lib/whatsapp";
 
 /** Confere se as chaves salvas funcionam, sem cobrar nem enviar nada para cliente. */
 export async function testarIntegracao(g: GrupoId, p: string, emailDoUsuario: string): Promise<{ ok: boolean; mensagem: string }> {
+  return observe('integration.test', { provider: provider(p) }, () => executarTeste(g, p, emailDoUsuario), r => r.ok ? {} : { outcome: 'error', error: { code: 'integration_test_failed' } });
+}
+
+async function executarTeste(g: GrupoId, p: string, emailDoUsuario: string): Promise<{ ok: boolean; mensagem: string }> {
   if (g === "ia") return testarIa(p);
   if (g === "transcricao" || g === "voz") return testarVoz(g, p);
   const v = await integracao(g, p);

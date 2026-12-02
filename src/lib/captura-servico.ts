@@ -1,3 +1,4 @@
+import { observedFetch } from "@/lib/observability";
 import "server-only";
 
 import type { Valores } from "@/lib/config";
@@ -13,7 +14,7 @@ export async function consultarSessaoInstagram(valores: Valores): Promise<boolea
   const { base, token } = baseEtoken(valores);
   if (!base || !token) return false;
   try {
-    const response = await fetch(`${base}/sessao-instagram`, {
+    const response = await observedFetch('capture.http', `${base}/sessao-instagram`, {
       headers: { authorization: `Bearer ${token}` },
       signal: AbortSignal.timeout(4_000),
       cache: "no-store",
@@ -29,7 +30,7 @@ export async function consultarSessaoInstagram(valores: Valores): Promise<boolea
 export async function testarCaptura(url: string, token: string): Promise<{ ok: boolean; mensagem: string }> {
   const base = url.replace(/\/+$/, "");
   try {
-    const response = await fetch(`${base}/teste`, {
+    const response = await observedFetch('capture.http', `${base}/teste`, {
       method: "POST",
       headers: { authorization: `Bearer ${token}` },
       signal: AbortSignal.timeout(8_000),

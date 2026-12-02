@@ -1,3 +1,4 @@
+import { observedFetch } from "@/lib/observability";
 import "server-only";
 
 import { ativo, type Valores } from "@/lib/config";
@@ -30,7 +31,7 @@ export class WhatsappIndisponivel extends Error {}
 async function http<T>(url: string, init: RequestInit & { timeoutMs?: number } = {}): Promise<T> {
   let r: Response;
   try {
-    r = await fetch(url, { ...init, signal: AbortSignal.timeout(init.timeoutMs ?? 20_000), cache: "no-store" });
+    r = await observedFetch('whatsapp.http', url, { ...init, signal: AbortSignal.timeout(init.timeoutMs ?? 20_000), cache: "no-store" });
   } catch (e) {
     throw new WhatsappIndisponivel(`Sem resposta de ${new URL(url).host}: ${e instanceof Error ? e.message : e}`);
   }

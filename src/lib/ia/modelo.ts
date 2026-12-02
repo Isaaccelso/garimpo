@@ -1,3 +1,4 @@
+import { observe, observedFetch, provider } from "@/lib/observability";
 import "server-only";
 
 import { ativo, integracao, type Valores } from "@/lib/config";
@@ -42,7 +43,7 @@ function erroHttp(p: string, status: number, corpo: string, chave: string): Erro
 
 async function buscar(p: string, url: string, init: RequestInit, timeoutMs: number) {
   try {
-    return await fetch(url, { ...init, signal: AbortSignal.timeout(timeoutMs), cache: "no-store" });
+    return await observedFetch('ai.http', url, { ...init, signal: AbortSignal.timeout(timeoutMs), cache: "no-store" });
   } catch (e) {
     const nome = e instanceof Error ? e.name : "";
     throw new ErroIa(nome === "TimeoutError" || nome === "AbortError" ? `${NOME[p] ?? p}: demorou demais para responder.` : `${NOME[p] ?? p}: sem conexão.`);
@@ -52,6 +53,10 @@ async function buscar(p: string, url: string, init: RequestInit, timeoutMs: numb
 type Pedido = { provedor: string; valores: Valores; sistema: string; mensagens: MensagemIa[]; maxTokens?: number; timeoutMs?: number };
 
 export async function chamarCom(p: Pedido): Promise<RespostaIa> {
+  return observe('ai.completion', { provider: provider(p.provedor) }, () => executarModelo(p), r => ({ input_tokens: r.tokensEntrada, output_tokens: r.tokensSaida, truncated: r.cortada, model: /^[a-zA-Z0-9][a-zA-Z0-9./:_-]{0,100}$/.test(r.modelo) ? r.modelo : undefined }));
+}
+
+async function executarModelo(p: Pedido): Promise<RespostaIa> {
   const chave = String(p.valores.chave ?? "");
   const modelo = String(p.valores.modelo ?? "").trim();
   if (!modelo) throw new ErroIa("Escolha um modelo em Conexões → IA.");

@@ -1,3 +1,4 @@
+import { observe, failure, id } from "@/lib/observability";
 import "server-only";
 
 import { after } from "next/server";
@@ -35,7 +36,7 @@ export function agendarResposta(negocioId: string, eventoId: string, veioDeAudio
     const { lerTravas } = await import("@/lib/travas");
     const seg = (await lerTravas()).iaAtraso.ligado ? cfg.atrasoMinSeg + Math.random() * Math.max(0, cfg.atrasoMaxSeg - cfg.atrasoMinSeg) : 3;
     await dorme(seg * 1000);
-    await responderAgora(negocioId, { eventoId, veioDeAudio }).catch((e) => console.error("[ia]", e instanceof Error ? e.message : e));
+    await responderAgora(negocioId, { eventoId, veioDeAudio }).catch(() => { /* o evento canônico registra a falha */ });
   };
   try {
     after(tarefa);
@@ -51,6 +52,10 @@ export type ResultadoIa = { feito: "enviada" | "rascunho" | "aguardar" | "humano
  * `forcarRascunho`: só sugere (botão "Sugerir com IA" no painel), qualquer que seja o modo.
  */
 export async function responderAgora(negocioId: string, opcoes: { eventoId?: string; veioDeAudio?: boolean; forcarRascunho?: boolean; instrucao?: string } = {}): Promise<ResultadoIa> {
+  return observe('agent.reply', { business_id: id(negocioId), source_event_id: id(opcoes.eventoId), draft_only: !!opcoes.forcarRascunho }, () => executarResposta(negocioId, opcoes), r => ({ decision: r.feito }));
+}
+
+async function executarResposta(negocioId: string, opcoes: { eventoId?: string; veioDeAudio?: boolean; forcarRascunho?: boolean; instrucao?: string } = {}): Promise<ResultadoIa> {
   if (pendentes.has(negocioId)) return { feito: "ignorado", mensagem: "A IA já está escrevendo para este negócio." };
   pendentes.add(negocioId);
   try {
@@ -123,6 +128,7 @@ async function responder(negocioId: string, o: { eventoId?: string; veioDeAudio?
     try {
       r = await chamarIa({ sistema, mensagens: [{ papel: "usuario", texto: pedido }], maxTokens: 900, uso: { tipo: o.forcarRascunho ? (o.instrucao ? "ia_escreve" : "sugestao") : "resposta", negocioId } });
     } catch (e) {
+      failure('agent.model', e);
       if (o.forcarRascunho) throw e;
       return nota(negocioId, `IA não respondeu: ${e instanceof ErroIa ? e.message : e}`);
     }

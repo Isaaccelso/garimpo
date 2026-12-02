@@ -1,3 +1,4 @@
+import { observe, failure, id, provider, operation } from "@/lib/observability";
 import "server-only";
 
 import { configConversa, salvarConversa, type ConfigConversa } from "@/lib/config";
@@ -95,6 +96,10 @@ export type OpcoesEnvio = {
 };
 
 export async function enviarMensagem(negocioId: string, texto: string, autor: Autor, opcoes: OpcoesEnvio = {}) {
+  return observe('whatsapp.send', { business_id: id(negocioId), manual: !!opcoes.manual, audio: !!(opcoes.emAudio || opcoes.audioPronto) }, () => executarEnvio(negocioId, texto, autor, opcoes));
+}
+
+async function executarEnvio(negocioId: string, texto: string, autor: Autor, opcoes: OpcoesEnvio) {
   const manual = !!opcoes.manual;
   const [c, n] = await Promise.all([configConversa(), carregar(negocioId)]);
   if (!n) throw new EnvioBloqueado("nao_encontrado", "Negócio não encontrado.");
@@ -143,6 +148,7 @@ export async function enviarMensagem(negocioId: string, texto: string, autor: Au
   }
 
   const r = fala ? await cliente.enviarAudio(destino, fala.audio, fala.mime) : await cliente.enviar(destino, texto, { primeira });
+  operation({ operation: 'whatsapp.provider_accepted', provider: provider(cliente.id), outcome: 'success', first_message: primeira });
   const evento = await db.$transaction(async (tx) => {
     const e = await registrarEvento(
       {
@@ -172,7 +178,7 @@ async function processarAudio(a: NonNullable<Recebida["audio"]>, negocioId: stri
   try {
     dados = a.base64 ? Buffer.from(a.base64, "base64") : a.buscar ? await a.buscar() : null;
   } catch (e) {
-    console.error("[conversa] áudio não baixou:", e instanceof Error ? e.message : e);
+    failure('whatsapp.download_audio', e);
   }
   if (!dados?.length) return { arquivo: null, transcricao: null };
   const arquivo = await salvarMidia(dados, a.mime).catch(() => null);
@@ -180,7 +186,7 @@ async function processarAudio(a: NonNullable<Recebida["audio"]>, negocioId: stri
   try {
     transcricao = (await transcrever(dados, a.mime, { tipo: "transcricao", negocioId }))?.trim() || null;
   } catch (e) {
-    console.error("[conversa] transcrição falhou:", e instanceof Error ? e.message : e);
+    failure('voice.transcription', e);
   }
   return { arquivo, transcricao };
 }
@@ -224,6 +230,10 @@ async function gravarAvulsa(m: Recebida, conteudo: { texto: string; midia: strin
 
 /** Grava a mensagem que chegou no negócio certo e move a etapa. Número fora da esteira vira conversa avulsa. */
 export async function receberMensagem(m: Recebida): Promise<"gravada" | "repetida" | "sem_negocio" | "avulsa"> {
+  return observe('whatsapp.receive', {}, () => executarRecebimento(m), r => ({ decision: r }));
+}
+
+async function executarRecebimento(m: Recebida): Promise<"gravada" | "repetida" | "sem_negocio" | "avulsa"> {
   if (await db.evento.findUnique({ where: { externoId: m.id }, select: { id: true } })) return "repetida";
   const vs = variantes(m.telefone ?? m.destino.split("@")[0]);
   const n = await db.negocio.findFirst({
@@ -283,6 +293,10 @@ export async function receberMensagem(m: Recebida): Promise<"gravada" | "repetid
 
 /** Envio numa conversa avulsa (fora da esteira): só do painel, com lista negra e modo teste. */
 export async function enviarAvulsa(conversaId: string, texto: string, opcoes: { ignorarListaNegra?: boolean; emAudio?: boolean; audioPronto?: OpcoesEnvio["audioPronto"] } = {}) {
+  return observe('whatsapp.send_unassigned', { conversation_id: id(conversaId) }, () => executarAvulsa(conversaId, texto, opcoes));
+}
+
+async function executarAvulsa(conversaId: string, texto: string, opcoes: { ignorarListaNegra?: boolean; emAudio?: boolean; audioPronto?: OpcoesEnvio["audioPronto"] }) {
   const [c, conv] = await Promise.all([configConversa(), db.conversaAvulsa.findUnique({ where: { id: conversaId } })]);
   if (!conv) throw new EnvioBloqueado("nao_encontrado", "Conversa não encontrada.");
   if (c.somenteTeste && !mesmoNumero(conv.telefone ?? conv.jid.split("@")[0], c.numerosTeste)) throw new EnvioBloqueado("modo_teste", "Modo teste ligado: só envia para os números de teste.");

@@ -1,3 +1,4 @@
+import { requestEvent, enrich, resultFlags, failure, id } from "@/lib/observability";
 import "server-only";
 
 import { NextResponse } from "next/server";
@@ -15,9 +16,9 @@ import { usuarioAtual } from "@/lib/sessao";
 
 export type Quem = { tipo: "chave"; chaveId: string; nome: string } | { tipo: "painel"; nome: string };
 
-export const ok = (dados: Record<string, unknown> = {}, status = 200) => NextResponse.json({ ok: true, ...dados }, { status });
+export const ok = (dados: Record<string, unknown> = {}, status = 200) => { resultFlags(dados); return NextResponse.json({ ok: true, ...dados }, { status }); };
 export const erro = (status: number, codigo: string, mensagem: string, extra: Record<string, unknown> = {}) =>
-  NextResponse.json({ ok: false, erro: codigo, mensagem, ...extra }, { status });
+  (resultFlags({ ok: false, erro: codigo }), NextResponse.json({ ok: false, erro: codigo, mensagem, ...extra }, { status }));
 
 export async function novaChave(nome: string) {
   const segredo = `gar_${aleatorio(24).replace(/[^A-Za-z0-9]/g, "")}`;
@@ -31,7 +32,7 @@ async function identificar(req: Request): Promise<Quem | null> {
   if (m) {
     const c = await db.chaveApi.findUnique({ where: { hash: sha256(m[1]) } });
     if (!c || !c.ativa) return null;
-    void db.chaveApi.update({ where: { id: c.id }, data: { ultimoUsoEm: new Date(), chamadas: { increment: 1 } } }).catch(() => null);
+    void db.chaveApi.update({ where: { id: c.id }, data: { ultimoUsoEm: new Date(), chamadas: { increment: 1 } } }).catch(e => failure('auth.update_usage', e));
     return { tipo: "chave", chaveId: c.id, nome: c.nome };
   }
   const u = await usuarioAtual();
@@ -44,18 +45,19 @@ export const autorDe = (q: Quem) => (q.tipo === "chave" ? { agente: "AGENTE", ag
 type Ctx<P> = { params: Promise<P> };
 
 export function rota<P = Record<string, string>>(fn: (req: Request, quem: Quem, params: P) => Promise<Response>) {
-  return async (req: Request, ctx: Ctx<P>) => {
-    const quem = await identificar(req);
-    if (!quem) return erro(401, "nao_autorizado", "Mande Authorization: Bearer gar_… (crie a chave no painel em API).", {});
+  return async (req: Request, ctx: Ctx<P>) => requestEvent(req, async () => {
     try {
+      const quem = await identificar(req);
+      if (!quem) return erro(401, "nao_autorizado", "Mande Authorization: Bearer gar_… (crie a chave no painel em API).", {});
+      enrich({ auth_type: quem.tipo, ...(quem.tipo === 'chave' ? { api_key_id: id(quem.chaveId) } : {}) });
       return await fn(req, quem, await ctx.params);
     } catch (e) {
       if (e instanceof ErroApi) return erro(e.status, e.codigo, e.message, e.extra);
       if (e instanceof z.ZodError) return erro(400, "parametros_invalidos", "Parâmetros inválidos.", { problemas: e.issues.map((i) => ({ campo: i.path.join("."), mensagem: i.message })) });
-      console.error("[api]", e);
+      failure('api.handler', e);
       return erro(500, "erro_interno", e instanceof Error ? e.message : "Erro interno.");
     }
-  };
+  });
 }
 
 export class ErroApi extends Error {
