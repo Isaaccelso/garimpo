@@ -1,5 +1,6 @@
 import { CampoCidade } from "@/components/campo-cidade";
 import Link from "next/link";
+import { after } from "next/server";
 
 import { novoNegocio } from "@/acoes/operacao";
 import { Enviar, Form } from "@/components/cliente";
@@ -9,6 +10,7 @@ import { Quadro, type Cartao } from "@/components/quadro";
 import { Cabecalho, Campo, quando, Vazio } from "@/components/ui";
 import { db } from "@/lib/db";
 import { brl, NOME_MOTIVO, type Motivo } from "@/lib/etapas";
+import { preencherRdapNegocios } from "@/lib/rdap";
 
 export const metadata = { title: "Esteira" };
 
@@ -22,6 +24,10 @@ export default async function Esteira({ searchParams }: { searchParams: Promise<
       id: true,
       nome: true,
       cidade: true,
+      site: true,
+      rdapNomeResponsavel: true,
+      rdapEmailResponsavel: true,
+      rdapConsultadoEm: true,
       etapa: true,
       etapaEm: true,
       criadoEm: true,
@@ -33,10 +39,19 @@ export default async function Esteira({ searchParams }: { searchParams: Promise<
       eventos: { orderBy: { criadoEm: "desc" }, take: 1, where: { tipo: { in: ["MENSAGEM_ENVIADA", "RESPOSTA_RECEBIDA", "NOTA"] } }, select: { texto: true } },
     },
   });
+  const limiteNovaConsulta = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
+  const pendentesRdap = negocios
+    .filter((n) => n.site && (!n.rdapConsultadoEm || n.rdapConsultadoEm <= limiteNovaConsulta))
+    .slice(0, 16)
+    .map((n) => n.id);
+  if (pendentesRdap.length) after(() => preencherRdapNegocios(pendentesRdap));
+
   const cartoes: Cartao[] = negocios.map((n) => ({
     id: n.id,
     nome: n.nome,
     cidade: n.cidade,
+    responsavelDominio: n.rdapNomeResponsavel,
+    emailDominio: n.rdapEmailResponsavel,
     etapa: n.etapa,
     ultimo: n.eventos[0]?.texto ?? null,
     quando: quando(n.etapaEm ?? n.criadoEm),
@@ -86,7 +101,7 @@ export default async function Esteira({ searchParams }: { searchParams: Promise<
           </>
         }
       />
-      {cartoes.length ? <Quadro cartoes={cartoes} /> : <Vazio icone="esteira" titulo={q ? "Nada com esse nome." : "A esteira está vazia."} texto="Capture negócios com o LeadTrack, cadastre à mão ou mande um agente criar pela API (POST /api/v1/negocios)." acao={<Link href="/captura" className="btn btn-acao btn-sm">Abrir captura de leads</Link>} />}
+      {cartoes.length ? <Quadro cartoes={cartoes} atualizarRdap={pendentesRdap.length > 0} /> : <Vazio icone="esteira" titulo={q ? "Nada com esse nome." : "A esteira está vazia."} texto="Capture negócios com o LeadTrack, cadastre à mão ou mande um agente criar pela API (POST /api/v1/negocios)." acao={<Link href="/captura" className="btn btn-acao btn-sm">Abrir captura de leads</Link>} />}
     </>
   );
 }

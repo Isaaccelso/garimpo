@@ -1,9 +1,10 @@
 import { loggedRoute, loggedJson } from "@/lib/observability-next";
 import { failure, observedFetch } from "@/lib/observability";
-import { NextResponse } from "next/server";
+import { after, NextResponse } from "next/server";
 import { z } from "zod";
 
 import { autorizadoCaptura, concluirCaptura } from "@/lib/capturas";
+import { preencherRdapNegocios } from "@/lib/rdap";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
@@ -14,6 +15,10 @@ async function handlePOST(req: Request, ctx: RouteContext<"/api/interno/captura/
   try {
     const body = z.record(z.string(), z.unknown()).parse(await req.json());
     const result = await concluirCaptura(id, body);
+    const negocioIds = result.resultados
+      .map((resultado) => resultado.negocioId)
+      .filter((negocioId): negocioId is string => typeof negocioId === "string");
+    if (negocioIds.length) after(() => preencherRdapNegocios(negocioIds));
     return loggedJson({ ok: true, ...result });
   } catch (error) {
     failure('capture.import', error);
