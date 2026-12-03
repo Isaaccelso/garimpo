@@ -1,3 +1,4 @@
+import { observedFetch } from "@/lib/observability";
 import "server-only";
 
 import { ativo, integracao, salvarIntegracao, type Valores } from "@/lib/config";
@@ -19,7 +20,7 @@ const t = (s: unknown) => String(s ?? "").trim();
 async function pedir(nome: string, url: string, init: RequestInit, timeoutMs = 60_000) {
   let r: Response;
   try {
-    r = await fetch(url, { ...init, signal: AbortSignal.timeout(timeoutMs), cache: "no-store" });
+    r = await observedFetch('voice.http', url, { ...init, signal: AbortSignal.timeout(timeoutMs), cache: "no-store" });
   } catch (e) {
     throw new ErroVoz(`${nome}: ${e instanceof Error && e.name === "TimeoutError" ? "demorou demais" : "sem conexão"}.`);
   }
@@ -104,7 +105,7 @@ export async function falarCom(p: string, v: Valores, texto: string): Promise<Fa
     const base = t(v.url || "http://127.0.0.1:4330").replace(/\/+$/, "");
     let r: Response;
     try {
-      r = await fetch(`${base}/falar`, { method: "POST", headers: { "content-type": "application/json", "x-voz-token": t(v.token) }, body: JSON.stringify({ texto: limpo, voz: t(v.voz) || "dii", velocidade: Number(v.velocidade) || 1 }), signal: AbortSignal.timeout(120_000) });
+      r = await observedFetch('voice.http', `${base}/falar`, { method: "POST", headers: { "content-type": "application/json", "x-voz-token": t(v.token) }, body: JSON.stringify({ texto: limpo, voz: t(v.voz) || "dii", velocidade: Number(v.velocidade) || 1 }), signal: AbortSignal.timeout(120_000) });
     } catch {
       throw new ErroVoz(`A voz grátis não respondeu em ${base}. Rode "npm run tudo" (ou "npm start" dentro de servicos/voz).`);
     }
@@ -197,7 +198,7 @@ export async function testarVoz(g: "transcricao" | "voz", p: string): Promise<{ 
       const f = await falarCom(p, v, "Oi! Aqui é o teste de voz do Garimpo.");
       let vozes = "";
       if (p === "elevenlabs") {
-        const r = await fetch("https://api.elevenlabs.io/v2/voices?page_size=8", { headers: { "xi-api-key": t(v.chave) }, signal: AbortSignal.timeout(10_000) }).catch(() => null);
+        const r = await observedFetch('voice.http', "https://api.elevenlabs.io/v2/voices?page_size=8", { headers: { "xi-api-key": t(v.chave) }, signal: AbortSignal.timeout(10_000) }).catch(() => null);
         const d = r?.ok ? ((await r.json()) as { voices?: { voice_id: string; name: string }[] }) : null;
         if (d?.voices?.length) vozes = ` Vozes da conta: ${d.voices.map((x) => `${x.name} (${x.voice_id})`).join(", ")}.`;
       }

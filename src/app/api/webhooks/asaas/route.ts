@@ -1,3 +1,5 @@
+import { loggedRoute } from "@/lib/observability-next";
+import { failure, observedFetch } from "@/lib/observability";
 import { conferirPagamento } from "@/lib/checkout";
 import { integracao } from "@/lib/config";
 import { iguais } from "@/lib/cripto";
@@ -5,7 +7,7 @@ import { db } from "@/lib/db";
 
 export const dynamic = "force-dynamic";
 
-export async function POST(req: Request) {
+async function handlePOST(req: Request) {
   const v = await integracao("checkout", "asaas");
   if (!v) return Response.json({ ok: false }, { status: 404 });
   if (v.webhookToken && !iguais(req.headers.get("asaas-access-token") ?? "", String(v.webhookToken))) return Response.json({ ok: false }, { status: 401 });
@@ -16,3 +18,5 @@ export async function POST(req: Request) {
   if (c) await conferirPagamento(c.id);
   return Response.json({ ok: true });
 }
+
+export const POST = loggedRoute("/api/webhooks/asaas", handlePOST);

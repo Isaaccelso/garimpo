@@ -1,3 +1,4 @@
+import { beginHttp, responseContext, logEvent, errorCode, addContext } from "./observability.js";
 /**
  * Voz grátis do Garimpo — serviço local (127.0.0.1:4330 por padrão).
  *
@@ -51,7 +52,7 @@ async function baixar(id: string) {
   const p = (async () => {
     await fs.mkdir(PASTA, { recursive: true });
     const arq = path.join(PASTA, `${VOZES[id].pasta}.tar.bz2`);
-    console.log(`[voz] baixando a voz ${VOZES[id].nome} (~37 MB, só na primeira vez)…`);
+    const started = performance.now();
     const r = await fetch(`${BASE}/${VOZES[id].pasta}.tar.bz2`);
     if (!r.ok || !r.body) throw new Error(`não deu para baixar a voz (${r.status})`);
     await pipeline(Readable.fromWeb(r.body as never), createWriteStream(arq));
@@ -62,7 +63,7 @@ async function baixar(id: string) {
       t.on("error", erro);
     });
     await fs.rm(arq, { force: true });
-    console.log(`[voz] ${VOZES[id].nome} pronta`);
+    logEvent("voice.download.completed", { voice: id, duration_ms: Math.round(performance.now() - started) });
   })().finally(() => baixando.delete(id));
   baixando.set(id, p);
   return p;
@@ -113,6 +114,7 @@ async function falar(texto: string, id: string, velocidade: number) {
 // ---------------------------------------------------------------------------
 
 function responder(res: http.ServerResponse, status: number, corpo: unknown) {
+  responseContext(res, corpo);
   const s = JSON.stringify(corpo);
   res.writeHead(status, { "content-type": "application/json; charset=utf-8", "content-length": Buffer.byteLength(s), "cache-control": "no-store" });
   res.end(s);
@@ -138,6 +140,7 @@ async function lerJson(req: http.IncomingMessage): Promise<Record<string, unknow
 const lista = () => Object.entries(VOZES).map(([id, v]) => ({ id, nome: v.nome, descricao: v.descricao, baixada: baixada(id), baixando: baixando.has(id) }));
 
 const server = http.createServer(async (req, res) => {
+  beginHttp(req, res);
   try {
     const url = new URL(req.url || "/", `http://${HOST}`);
     if (req.method === "GET" && url.pathname === "/saude") return responder(res, 200, { ok: true });
@@ -146,7 +149,7 @@ const server = http.createServer(async (req, res) => {
     if (req.method === "POST" && url.pathname === "/baixar") {
       const { voz } = await lerJson(req);
       if (typeof voz !== "string" || !VOZES[voz]) return responder(res, 400, { motivo: "voz_desconhecida" });
-      void baixar(voz).catch((e) => console.error("[voz]", e));
+      void baixar(voz).catch(e => logEvent("voice.download.failed", { voice: voz, error: { code: errorCode(e) } }, true));
       return responder(res, 202, { vozes: lista() });
     }
     if (req.method === "POST" && url.pathname === "/falar") {
@@ -157,21 +160,21 @@ const server = http.createServer(async (req, res) => {
       if (!texto) return responder(res, 400, { motivo: "sem_texto" });
       const t0 = Date.now();
       const r = await falar(texto, voz, 1 / vel);
-      console.log(`[voz] ${VOZES[voz].nome}: ${r.segundos.toFixed(1)} s de fala em ${Date.now() - t0} ms`);
+      addContext(res, { voice: voz, audio_seconds: r.segundos, synthesis_ms: Date.now() - t0 });
       return responder(res, 200, { base64: r.ogg.toString("base64"), mime: "audio/ogg; codecs=opus", segundos: r.segundos, voz });
     }
     return responder(res, 404, { motivo: "rota_inexistente" });
   } catch (e) {
-    console.error("[voz] erro:", e);
+    addContext(res, { error: { code: errorCode(e) } });
     if (!res.headersSent) responder(res, 500, { motivo: e instanceof Error ? e.message : "erro_interno" });
   }
 });
 
 server.listen(PORT, HOST, () => {
-  console.log(`[voz] ouvindo em http://${HOST}:${PORT} · vozes: ${Object.values(VOZES).map((v) => v.nome).join(", ")}`);
-  if (!TOKEN) console.warn("[voz] VOZ_TOKEN não definido: todas as rotas com token responderão 401.");
+  logEvent("system.started", { port: PORT });
+  if (!TOKEN) logEvent("configuration.invalid", { error: { code: "voice_token_missing" } }, true);
   // Já deixa a voz padrão baixada, para a primeira fala não esperar.
-  void baixar("dii").catch((e) => console.error("[voz] não baixei a voz padrão:", e instanceof Error ? e.message : e));
+  void baixar("dii").catch(e => logEvent("voice.download.failed", { voice: "dii", error: { code: errorCode(e) } }, true));
 });
 
 const parar = () => {

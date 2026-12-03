@@ -6,6 +6,11 @@ services:
     build: .
     env_file: .env
     environment:
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      LOG_POLL_SAMPLE_RATE: ${LOG_POLL_SAMPLE_RATE:-0}
+      LOG_SLOW_MS: ${LOG_SLOW_MS:-1000}
+      COMMIT_SHA: ${COMMIT_SHA:-}
+      DEPLOYMENT_ID: ${DEPLOYMENT_ID:-}
       DATABASE_URL: ${DATABASE_URL:-file:./dados/garimpo.db}
       CAPTURA_URL: http://captura:4310
       CAPTURA_TOKEN: ${CAPTURA_TOKEN:-${RASTRO_TOKEN:-}}
@@ -17,6 +22,11 @@ services:
   captura:
     build: ./servicos/captura
     environment:
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      LOG_POLL_SAMPLE_RATE: ${LOG_POLL_SAMPLE_RATE:-0}
+      LOG_SLOW_MS: ${LOG_SLOW_MS:-1000}
+      COMMIT_SHA: ${COMMIT_SHA:-}
+      DEPLOYMENT_ID: ${DEPLOYMENT_ID:-}
       CAPTURA_TOKEN: ${CAPTURA_TOKEN:-${RASTRO_TOKEN:-}}
       RASTRO_TOKEN: ${RASTRO_TOKEN:-}
       GARIMPO_URL: http://sistema:3000
@@ -25,6 +35,11 @@ services:
   whatsapp:
     build: ./servicos/whatsapp
     environment:
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      LOG_POLL_SAMPLE_RATE: ${LOG_POLL_SAMPLE_RATE:-0}
+      LOG_SLOW_MS: ${LOG_SLOW_MS:-1000}
+      COMMIT_SHA: ${COMMIT_SHA:-}
+      DEPLOYMENT_ID: ${DEPLOYMENT_ID:-}
       WHATSAPP_TOKEN: ${WHATSAPP_TOKEN}
       APP_URL: http://sistema:3000
     volumes: ["sessao:/app/.sessao"]
@@ -32,6 +47,11 @@ services:
   voz:
     build: ./servicos/voz
     environment:
+      LOG_LEVEL: ${LOG_LEVEL:-info}
+      LOG_POLL_SAMPLE_RATE: ${LOG_POLL_SAMPLE_RATE:-0}
+      LOG_SLOW_MS: ${LOG_SLOW_MS:-1000}
+      COMMIT_SHA: ${COMMIT_SHA:-}
+      DEPLOYMENT_ID: ${DEPLOYMENT_ID:-}
       VOZ_TOKEN: ${VOZ_TOKEN}
     volumes: ["vozes:/app/.vozes"]
     restart: unless-stopped

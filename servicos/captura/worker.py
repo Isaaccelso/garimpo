@@ -9,6 +9,9 @@ from __future__ import annotations
 import csv
 import json
 import logging
+import uuid
+import re
+from datetime import datetime, timezone
 import math
 import os
 import shutil
@@ -52,6 +55,22 @@ logging.basicConfig(level=os.environ.get("CAPTURA_LOG_LEVEL", "INFO"), format="%
 LOG = logging.getLogger("captura")
 
 
+def event(name, failed=False, **fields):
+    if os.environ.get("LOG_LEVEL") == "silent" or (os.environ.get("LOG_LEVEL") == "error" and not failed):
+        return
+    print(json.dumps({"timestamp": datetime.now(timezone.utc).isoformat(), "service": "garimpo.captura", "version": os.environ.get("SERVICE_VERSION", "0.2.0"), "environment": os.environ.get("NODE_ENV", "production"), "commit_hash": os.environ.get("COMMIT_SHA"), "instance_id": os.environ.get("HOSTNAME"), "deployment_id": os.environ.get("DEPLOYMENT_ID"), "level": "error" if failed else "info", "event": name, "outcome": "error" if failed else "success", **fields}, ensure_ascii=False), flush=True)
+
+
+def safe_id(value):
+    return value if isinstance(value, str) and re.fullmatch(r"[a-zA-Z][a-zA-Z0-9_-]{7,79}", value) else None
+
+
+def error_info(error):
+    response = getattr(error, "response", None)
+    status = getattr(response, "status_code", None)
+    return {"code": f"upstream_http_{status}" if status else "timeout" if isinstance(error, (requests.Timeout, subprocess.TimeoutExpired)) else type(error).__name__, "upstream_status": status}
+
+
 def api(path: str, body: dict | None = None, timeout: int = 20):
     response = requests.post(
         f"{APP_URL}{path}",
@@ -75,7 +94,7 @@ def progresso(job_id: str, etapa: str, mensagem: str, atual: int = 0, total: int
             **contagens,
         })
     except Exception as error:
-        LOG.warning("não foi possível atualizar o progresso do trabalho %s: %s", job_id, error)
+        event("capture.progress.failed", True, capture_id=safe_id(job_id), error=error_info(error))
 
 
 def iniciar_heartbeat(job_id: str, stop: threading.Event):
@@ -136,6 +155,7 @@ def run_scraper(queries: list[str], area: dict | None, proxies: str | None, work
     progresso(WORK_ID, "captura", f"Buscando no Maps: área {index} de {total}.", index - 1, total)
     result = subprocess.run(command, cwd=work, capture_output=True, text=True, timeout=900, check=False)
     if result.returncode:
+        event("capture.scraper.failed", True, capture_id=safe_id(WORK_ID), exit_code=result.returncode, query_count=len(queries), group_index=index, group_count=total)
         detail = (result.stderr or result.stdout or "").strip()[-800:]
         raise RuntimeError(f"O scraper gosom encerrou com erro. {detail}")
     return read_csv(output_file)
@@ -383,6 +403,9 @@ def capturar_instagram(job: dict) -> tuple[list[dict], dict]:
 
 
 def process_job(job: dict):
+    started = time.monotonic()
+    record = {"capture_id": safe_id(job.get("id")), "channel": job.get("canal") if job.get("canal") in ("MAPS", "INSTAGRAM") else "other", "source": (job.get("config") or {}).get("fonte") if (job.get("config") or {}).get("fonte") in ("scraper", "places") else None}
+    failed = False
     stop = threading.Event()
     heartbeat = iniciar_heartbeat(job["id"], stop)
     try:
@@ -391,16 +414,19 @@ def process_job(job: dict):
                 leads, metrics = capturar_maps(job, job.get("config") or {})
             else:
                 leads, metrics = capturar_instagram(job)
+        record.update({"result_count": len(leads), **{k: v for k, v in metrics.items() if k in ("capturados", "qualificados", "descartados", "descartadosLocalizacao", "importados") and isinstance(v, (int, float))}})
         api(f"/api/interno/captura/trabalhos/{job['id']}/concluir", {"resultados": leads, **metrics}, timeout=45)
     except Exception as error:
-        LOG.exception("falha no trabalho %s", job["id"])
+        failed = True
+        record["error"] = error_info(error)
         try:
             api(f"/api/interno/captura/trabalhos/{job['id']}/falhar", {"mensagem": str(error)[:500]})
-        except Exception:
-            LOG.exception("não foi possível registrar a falha do trabalho %s", job["id"])
+        except Exception as report_error:
+            record["report_error"] = error_info(report_error)
     finally:
         stop.set()
         heartbeat.join(timeout=1)
+        event("capture.job.completed", failed, duration_ms=round((time.monotonic() - started) * 1000), **record)
 
 
 def poll_jobs():
@@ -411,13 +437,13 @@ def poll_jobs():
                 process_job(job["trabalho"])
                 continue
         except Exception as error:
-            LOG.warning("não foi possível consultar a fila do Garimpo: %s", error)
+            event("capture.queue.failed", True, error=error_info(error))
         time.sleep(3)
 
 
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, format, *args):
-        LOG.info("%s - %s", self.address_string(), format % args)
+        pass  # response events below avoid raw URLs and client IPs
 
     def respond(self, status: int, body: dict):
         payload = json.dumps(body, ensure_ascii=False).encode()
@@ -427,6 +453,8 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         self.end_headers()
         self.wfile.write(payload)
+        if status >= 400 or self.command != "GET":
+            event("http.request.completed", status >= 400, request_id=str(uuid.uuid4()), method=self.command, path=self.path if self.path in ("/saude", "/sessao-instagram", "/teste") else "/unmatched", status_code=status, error={"code": f"http_{status}"} if status >= 400 else None)
 
     def do_GET(self):
         if self.path == "/saude":
@@ -463,8 +491,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.respond(200, {"ok": True, "arquivo": filename})
         except (ValueError, TypeError, json.JSONDecodeError) as error:
             return self.respond(400, {"erro": str(error)})
-        except Exception:
-            LOG.exception("falha ao guardar a sessão do Instagram")
+        except Exception as error:
+            event("instagram.session.failed", True, error=error_info(error))
             return self.respond(500, {"erro": "erro_interno"})
 
 
@@ -474,5 +502,5 @@ if __name__ == "__main__":
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     threading.Thread(target=poll_jobs, name="garimpo-poller", daemon=True).start()
     server = ThreadingHTTPServer((HOST, PORT), Handler)
-    LOG.info("serviço de captura ouvindo em %s:%s; Garimpo em %s", HOST, PORT, APP_URL)
+    event("system.started", port=PORT)
     server.serve_forever()

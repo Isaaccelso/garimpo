@@ -1,3 +1,4 @@
+import { observedFetch, failure } from "@/lib/observability";
 import "server-only";
 
 import { createHmac } from "node:crypto";
@@ -38,7 +39,7 @@ async function json<T>(r: Response, quem: string): Promise<T> {
 // ------------------------------------------------------------ Mercado Pago
 
 async function criarMercadoPago(v: Valores, c: NovaCobranca, token: string, base: string): Promise<Criado> {
-  const r = await fetch("https://api.mercadopago.com/checkout/preferences", {
+  const r = await observedFetch('payment.http', "https://api.mercadopago.com/checkout/preferences", {
     method: "POST",
     headers: { authorization: `Bearer ${v.accessToken}`, "content-type": "application/json" },
     body: JSON.stringify({
@@ -61,7 +62,7 @@ export async function pixMercadoPago(cobrancaId: string, email: string) {
   const v = await integracao("checkout", "mercadopago");
   if (!v) throw new Error("Mercado Pago não configurado.");
   const base = await enderecoPublico();
-  const r = await fetch("https://api.mercadopago.com/v1/payments", {
+  const r = await observedFetch('payment.http', "https://api.mercadopago.com/v1/payments", {
     method: "POST",
     headers: { authorization: `Bearer ${v.accessToken}`, "content-type": "application/json", "x-idempotency-key": `${c.token}-pix-${email}` },
     body: JSON.stringify({
@@ -82,12 +83,12 @@ export async function pixMercadoPago(cobrancaId: string, email: string) {
 async function conferirMercadoPago(v: Valores, token: string, pagamentoId?: string): Promise<boolean> {
   const h = { authorization: `Bearer ${v.accessToken}` };
   if (pagamentoId) {
-    const r = await fetch(`https://api.mercadopago.com/v1/payments/${encodeURIComponent(pagamentoId)}`, { headers: h, cache: "no-store" });
+    const r = await observedFetch('payment.http', `https://api.mercadopago.com/v1/payments/${encodeURIComponent(pagamentoId)}`, { headers: h, cache: "no-store" });
     if (!r.ok) return false;
     const p = (await r.json()) as { status?: string; external_reference?: string };
     return p.status === "approved" && p.external_reference === token;
   }
-  const r = await fetch(`https://api.mercadopago.com/v1/payments/search?external_reference=${encodeURIComponent(token)}&status=approved`, { headers: h, cache: "no-store" });
+  const r = await observedFetch('payment.http', `https://api.mercadopago.com/v1/payments/search?external_reference=${encodeURIComponent(token)}&status=approved`, { headers: h, cache: "no-store" });
   if (!r.ok) return false;
   const d = (await r.json()) as { results?: unknown[] };
   return (d.results?.length ?? 0) > 0;
@@ -108,7 +109,7 @@ const formulario = (o: Record<string, string | number | undefined>) =>
   new URLSearchParams(Object.entries(o).filter(([, v]) => v !== undefined && v !== "").map(([k, v]) => [k, String(v)])).toString();
 
 async function criarStripe(v: Valores, c: NovaCobranca, token: string, base: string): Promise<Criado> {
-  const r = await fetch("https://api.stripe.com/v1/checkout/sessions", {
+  const r = await observedFetch('payment.http', "https://api.stripe.com/v1/checkout/sessions", {
     method: "POST",
     headers: { authorization: `Bearer ${v.secretKey}`, "content-type": "application/x-www-form-urlencoded" },
     body: formulario({
@@ -131,7 +132,7 @@ async function criarStripe(v: Valores, c: NovaCobranca, token: string, base: str
 
 async function conferirStripe(v: Valores, sessaoId: string | null): Promise<boolean> {
   if (!sessaoId) return false;
-  const r = await fetch(`https://api.stripe.com/v1/checkout/sessions/${encodeURIComponent(sessaoId)}`, { headers: { authorization: `Bearer ${v.secretKey}` }, cache: "no-store" });
+  const r = await observedFetch('payment.http', `https://api.stripe.com/v1/checkout/sessions/${encodeURIComponent(sessaoId)}`, { headers: { authorization: `Bearer ${v.secretKey}` }, cache: "no-store" });
   if (!r.ok) return false;
   return ((await r.json()) as { payment_status?: string }).payment_status === "paid";
 }
@@ -151,7 +152,7 @@ export function assinaturaStripeValida(segredo: string, cabecalho: string | null
 const baseAsaas = (v: Valores) => (v.sandbox === true ? "https://api-sandbox.asaas.com/v3" : "https://api.asaas.com/v3");
 
 async function criarAsaas(v: Valores, c: NovaCobranca, token: string, base: string): Promise<Criado> {
-  const r = await fetch(`${baseAsaas(v)}/paymentLinks`, {
+  const r = await observedFetch('payment.http', `${baseAsaas(v)}/paymentLinks`, {
     method: "POST",
     headers: { access_token: String(v.apiKey), "content-type": "application/json", "user-agent": "garimpo" },
     body: JSON.stringify({
@@ -171,7 +172,7 @@ async function criarAsaas(v: Valores, c: NovaCobranca, token: string, base: stri
 
 async function conferirAsaas(v: Valores, linkId: string | null): Promise<boolean> {
   if (!linkId) return false;
-  const r = await fetch(`${baseAsaas(v)}/payments?paymentLink=${encodeURIComponent(linkId)}&limit=10`, { headers: { access_token: String(v.apiKey), "user-agent": "garimpo" }, cache: "no-store" });
+  const r = await observedFetch('payment.http', `${baseAsaas(v)}/payments?paymentLink=${encodeURIComponent(linkId)}&limit=10`, { headers: { access_token: String(v.apiKey), "user-agent": "garimpo" }, cache: "no-store" });
   if (!r.ok) return false;
   const d = (await r.json()) as { data?: { status?: string }[] };
   return (d.data ?? []).some((p) => ["RECEIVED", "CONFIRMED", "RECEIVED_IN_CASH"].includes(p.status ?? ""));
@@ -183,7 +184,7 @@ const API_VENDRIA = "https://vendria.com.br/api/v1";
 
 async function criarVendria(v: Valores, c: NovaCobranca, token: string, base: string): Promise<Criado> {
   const expiraEm = new Date(Date.now() + (c.validadeDias ?? 7) * 86_400_000).toISOString();
-  const r = await fetch(`${API_VENDRIA}/orders`, {
+  const r = await observedFetch('payment.http', `${API_VENDRIA}/orders`, {
     method: "POST",
     headers: { authorization: `Bearer ${String(v.apiKey)}`, accept: "application/json", "content-type": "application/json" },
     body: JSON.stringify({
@@ -205,7 +206,7 @@ async function criarVendria(v: Valores, c: NovaCobranca, token: string, base: st
 
 async function conferirVendria(v: Valores, cobranca: { externoId: string | null; token: string; valor: number }): Promise<boolean> {
   if (!cobranca.externoId) return false;
-  const r = await fetch(`${API_VENDRIA}/orders/${encodeURIComponent(cobranca.externoId)}`, {
+  const r = await observedFetch('payment.http', `${API_VENDRIA}/orders/${encodeURIComponent(cobranca.externoId)}`, {
     headers: { authorization: `Bearer ${String(v.apiKey)}`, accept: "application/json" },
     signal: AbortSignal.timeout(10_000),
     cache: "no-store",
@@ -291,6 +292,6 @@ export async function confirmarPagamento(cobrancaId: string, como: "provedor" | 
     await registrarEvento({ negocioId: c.negocioId, agente: "CHECKOUT", tipo: "PAGAMENTO", texto: `Pagou ${brl(c.valor)} (${c.titulo})${como === "manual" ? " · confirmado à mão" : ""}` });
     await moverEtapa(c.negocioId, "FECHADO", { agente: "CHECKOUT" }, { valorFechado: (n?.valorFechado ?? 0) + c.valor });
   }
-  await enviarEmailAdmin(`Pagamento recebido: ${brl(c.valor)}`, `<p><b>${c.titulo}</b> foi pago${c.nomeCliente ? ` por ${c.nomeCliente}` : ""}${c.email ? ` (${c.email})` : ""}.</p>`).catch(() => null);
+  await enviarEmailAdmin(`Pagamento recebido: ${brl(c.valor)}`, `<p><b>${c.titulo}</b> foi pago${c.nomeCliente ? ` por ${c.nomeCliente}` : ""}${c.email ? ` (${c.email})` : ""}.</p>`).catch(e => failure('payment.notification', e));
   return true;
 }

@@ -1,3 +1,4 @@
+import { observedFetch } from "@/lib/observability";
 import "server-only";
 
 import { ativo, type Valores } from "@/lib/config";
@@ -30,7 +31,7 @@ export class WhatsappIndisponivel extends Error {}
 async function http<T>(url: string, init: RequestInit & { timeoutMs?: number } = {}): Promise<T> {
   let r: Response;
   try {
-    r = await fetch(url, { ...init, signal: AbortSignal.timeout(init.timeoutMs ?? 20_000), cache: "no-store" });
+    r = await observedFetch('whatsapp.http', url, { ...init, signal: AbortSignal.timeout(init.timeoutMs ?? 20_000), cache: "no-store" });
   } catch (e) {
     throw new WhatsappIndisponivel(`Sem resposta de ${new URL(url).host}: ${e instanceof Error ? e.message : e}`);
   }
@@ -77,36 +78,28 @@ function baileys(v: Valores): ClienteWhatsapp {
 
 // ------------------------------------------------------------------ Evolution API (v2)
 
-function evolution(v: Valores): ClienteWhatsapp {
-  return evolutionCompativel(v, "evolution", String(v.url || ""));
-}
-
-function whatsmiau(v: Valores): ClienteWhatsapp {
-  return evolutionCompativel(v, "whatsmiau", String(v.url || "https://api.whatsmiau.dev/v2"));
-}
-
-function evolutionCompativel(v: Valores, id: "evolution" | "whatsmiau", endereco: string): ClienteWhatsapp {
-  const base = sem(endereco);
+function evolution(v: Valores, provedor: "evolution" | "whatsmiau" = "evolution"): ClienteWhatsapp {
+  const base = sem(String(v.url || (provedor === "whatsmiau" ? "https://api.whatsmiau.dev/v2" : "")));
   const inst = encodeURIComponent(String(v.instancia || ""));
   const h = { "content-type": "application/json", apikey: String(v.apiKey || "") };
   return {
-    id,
+    id: provedor,
     async situacao() {
       try {
         const r = await http<{ instance?: { state?: string } }>(`${base}/instance/connectionState/${inst}`, { headers: h, timeoutMs: 6000 });
         const s = r.instance?.state;
-        return { provedor: id, estado: s === "open" ? "conectado" : s === "connecting" ? "aguardando_qr" : "desconectado", qr: null, numero: null };
+        return { provedor, estado: s === "open" ? "conectado" : s === "connecting" ? "aguardando_qr" : "desconectado", qr: null, numero: null };
       } catch (e) {
-        return fora(id, e instanceof Error ? e.message : String(e));
+        return fora(provedor, e instanceof Error ? e.message : String(e));
       }
     },
     async conectar() {
       const r = await http<{ base64?: string }>(`${base}/instance/connect/${inst}`, { headers: h });
-      return { provedor: id, estado: r.base64 ? "aguardando_qr" : "conectado", qr: r.base64 ?? null, numero: null };
+      return { provedor, estado: r.base64 ? "aguardando_qr" : "conectado", qr: r.base64 ?? null, numero: null };
     },
     async desconectar() {
       await http(`${base}/instance/logout/${inst}`, { method: "DELETE", headers: h }).catch(() => null);
-      return { provedor: id, estado: "desconectado", qr: null, numero: null };
+      return { provedor, estado: "desconectado", qr: null, numero: null };
     },
     async verificar(numero) {
       for (const n of variantes(numero)) {
@@ -137,6 +130,11 @@ function evolutionCompativel(v: Valores, id: "evolution" | "whatsmiau", endereco
       return { id: r.key.id, em: new Date() };
     },
   };
+}
+
+
+function whatsmiau(v: Valores): ClienteWhatsapp {
+  return evolution(v, "whatsmiau");
 }
 
 // ------------------------------------------------------------------ Meta (Cloud API)
