@@ -15,6 +15,7 @@ import { gerarPrevia } from "@/lib/previas";
 import { exigirUsuario } from "@/lib/sessao";
 import { normalizarNumero } from "@/lib/telefone";
 import { whatsapp } from "@/lib/whatsapp";
+import { publicarPrevia, tirarPreviaDoAr } from "@/lib/cloudflare-pages";
 
 const eu = async () => {
   const u = await exigirUsuario();
@@ -209,8 +210,24 @@ export async function statusPrevia(id: string, status: string) {
   await exigirUsuario();
   if (!["RASCUNHO", "ENVIADA", "APROVADA", "DESCARTADA"].includes(status)) return;
   const p = await db.previa.update({ where: { id }, data: { status } });
+  // Descartada sai do ar no Cloudflare também.
+  if (status === "DESCARTADA" && p.linkPublico) await tirarPreviaDoAr(id).catch(() => null);
   revalidatePath(`/negocios/${p.negocioId}`);
   revalidatePath("/previas");
+}
+
+/** Publica (ou republica) a prévia no Cloudflare Pages. */
+export async function publicarPreviaNoPages(id: string, _?: Resultado, __?: FormData): Promise<Resultado> {
+  await exigirUsuario();
+  try {
+    const { link } = await publicarPrevia(id);
+    const p = await db.previa.findUnique({ where: { id }, select: { negocioId: true } });
+    if (p) revalidatePath(`/negocios/${p.negocioId}`);
+    revalidatePath("/previas");
+    return { ok: true, mensagem: `No ar: ${link}` };
+  } catch (e) {
+    return falha(e);
+  }
 }
 
 // ------------------------------------------------------------ Cobranças

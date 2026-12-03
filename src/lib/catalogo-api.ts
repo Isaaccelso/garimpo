@@ -28,7 +28,7 @@ export const ROTAS: RotaApi[] = [
   { area: "previas", metodo: "DELETE", caminho: "/api/v1/modelos/{id}", faz: "Apaga o modelo (e as prévias dele)." },
   { area: "previas", metodo: "GET", caminho: "/api/v1/previas", faz: "Lista prévias.", consulta: { negocioId: "opcional" } },
   { area: "previas", metodo: "POST", caminho: "/api/v1/previas", faz: "Gera a prévia de um negócio com um modelo. Devolve o link público. Move o negócio para Prévia pronta.", corpo: { negocioId: "…", modeloId: "…", valores: { slogan: "Corte na hora marcada" } } },
-  { area: "previas", metodo: "PATCH", caminho: "/api/v1/previas/{id}", faz: "Muda o status da prévia.", corpo: { status: "RASCUNHO|ENVIADA|APROVADA|DESCARTADA" } },
+  { area: "previas", metodo: "PATCH", caminho: "/api/v1/previas/{id}", faz: "Muda o status da prévia. publicar=true põe (ou atualiza) no Cloudflare Pages e devolve o link de lá; publicar=false tira do ar. DESCARTADA também tira do ar.", corpo: { status: "RASCUNHO|ENVIADA|APROVADA|DESCARTADA", publicar: true } },
   // Conversas
   { area: "conversas", metodo: "GET", caminho: "/api/v1/conversas/situacao", faz: "Daria para enviar agora? Mostra a trava que bloqueia e o estado do WhatsApp.", consulta: { negocioId: "obrigatório" } },
   { area: "conversas", metodo: "POST", caminho: "/api/v1/conversas/enviar", faz: "Envia pelo WhatsApp passando por todas as travas e pela lista negra. Erro 409 traz o motivo (pausado, modo_teste, limite_diario, espacamento, lista_negra, conversa_parada…).", corpo: { negocioId: "…", texto: "Oi, Renata! Vi a marcenaria no Maps…" } },

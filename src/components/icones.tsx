@@ -1,5 +1,6 @@
 import {
   Activity,
+  MousePointerClick,
   BadgeDollarSign,
   BookOpen,
   Bot,
@@ -94,6 +95,7 @@ const MAPA = {
   atividade: Activity,
   codigo: FileCode2,
   pedagio: Ticket,
+  cursor: MousePointerClick,
 } satisfies Record<string, LucideIcon>;
 
 export type NomeIcone = keyof typeof MAPA;

@@ -37,7 +37,7 @@ export type Grupo = {
   provedores: Provedor[];
 };
 
-export type GrupoId = "checkout" | "whatsapp" | "rastro" | "email" | "ia" | "transcricao" | "voz";
+export type GrupoId = "checkout" | "whatsapp" | "rastro" | "email" | "ia" | "transcricao" | "voz" | "publicacao";
 
 export const GRUPOS: Grupo[] = [
   {
@@ -389,6 +389,26 @@ export const GRUPOS: Grupo[] = [
           { id: "voz", rotulo: "Voz", exemplo: "coral", sugestoes: ["coral", "nova", "shimmer", "alloy", "ash", "sage", "verse", "onyx"] },
           { id: "modelo", rotulo: "Modelo", exemplo: "gpt-4o-mini-tts", opcional: true },
           { id: "jeito", rotulo: "Jeito de falar", opcional: true, exemplo: "Fale como um brasileiro simpático, sem pressa." },
+        ],
+      },
+    ],
+  },
+  {
+    id: "publicacao",
+    nome: "Publicação",
+    pergunta: "Onde as prévias ficam no ar?",
+    multiplo: false,
+    provedores: [
+      {
+        id: "cloudflare_pages",
+        nome: "Cloudflare Pages",
+        resumo: "Cada prévia vira um site próprio em seu-projeto.pages.dev, grátis, rápido e no ar mesmo com o seu computador desligado.",
+        ondePegar: { texto: "Cloudflare → criar token com Cloudflare Pages: Edit (abre já preenchido)", link: "https://dash.cloudflare.com/?to=/:account/api-tokens&permissionGroupKeys=%5B%7B%22key%22%3A%22page%22%2C%22type%22%3A%22edit%22%7D%5D&name=Garimpo%20-%20pr%C3%A9vias" },
+        campos: [
+          { id: "accountId", rotulo: "Account ID", exemplo: "0123456789abcdef0123456789abcdef", dica: "Na página inicial do Cloudflare, menu ⋯ da conta → Copy account ID (ou na lateral de Workers & Pages)." },
+          { id: "apiToken", rotulo: "API token", secreto: true, dica: "Account → Cloudflare Pages → Edit. Veja o passo a passo acima." },
+          { id: "projeto", rotulo: "Nome do projeto", exemplo: "garimpo-previas", opcional: true, dica: "Letras minúsculas, números e hífen. Se não existir, o Garimpo cria. Vazio = garimpo-previas." },
+          { id: "automatico", rotulo: "Publicar sozinho cada prévia nova", tipo: "booleano", opcional: true },
         ],
       },
     ],

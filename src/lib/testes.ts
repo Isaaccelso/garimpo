@@ -8,6 +8,7 @@ import { testarCaptura } from "@/lib/captura-servico";
 import { testarIa } from "@/lib/ia/modelo";
 import { testarVoz } from "@/lib/voz";
 import { clienteDe } from "@/lib/whatsapp";
+import { testarPages } from "@/lib/cloudflare-pages";
 
 /** Confere se as chaves salvas funcionam, sem cobrar nem enviar nada para cliente. */
 export async function testarIntegracao(g: GrupoId, p: string, emailDoUsuario: string): Promise<{ ok: boolean; mensagem: string }> {
@@ -17,6 +18,7 @@ export async function testarIntegracao(g: GrupoId, p: string, emailDoUsuario: st
 async function executarTeste(g: GrupoId, p: string, emailDoUsuario: string): Promise<{ ok: boolean; mensagem: string }> {
   if (g === "ia") return testarIa(p);
   if (g === "transcricao" || g === "voz") return testarVoz(g, p);
+  if (g === "publicacao") return testarPages();
   const v = await integracao(g, p);
   if (!v) return { ok: false, mensagem: "Salve as chaves antes de testar." };
   const pedir = async (url: string, headers: Record<string, string>) => {

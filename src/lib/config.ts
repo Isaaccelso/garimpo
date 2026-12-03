@@ -1,4 +1,5 @@
 import "server-only";
+import { OFERTA_PADRAO, type Oferta } from "@/lib/oferta";
 
 import { cifrar, decifrar } from "@/lib/cripto";
 import { GRUPOS, provedor, type GrupoId } from "@/lib/catalogo";
@@ -174,6 +175,8 @@ export async function salvarConversa(c: Partial<ConfigConversa>) {
 export type ConfigGeral = { nomeSistema: string; appUrl: string; validadePreviaDias: number };
 export const GERAL_PADRAO: ConfigGeral = { nomeSistema: "Garimpo", appUrl: "", validadePreviaDias: 30 };
 export const configGeral = () => lerJson("geral", GERAL_PADRAO);
+export const configOferta = async () => ({ ...OFERTA_PADRAO, ...(await lerJson("oferta", OFERTA_PADRAO)) });
+export const salvarOferta = (o: Oferta) => gravar("oferta", JSON.stringify(o));
 export async function salvarGeral(c: Partial<ConfigGeral>) {
   await gravar("geral", JSON.stringify({ ...(await configGeral()), ...c }));
 }

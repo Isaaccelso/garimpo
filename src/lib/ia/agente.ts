@@ -108,7 +108,7 @@ async function responder(negocioId: string, o: { eventoId?: string; veioDeAudio?
     n.categoria && `Categoria: ${n.categoria}`,
     n.cidade && `Cidade: ${n.cidade}`,
     n.nota && `Nota no Google: ${n.nota} (${n.avaliacoes ?? 0} avaliações)`,
-    n.site ? `Site: ${n.site}` : "Não tem site.",
+    n.site ? `Site: ${n.site}` : "Não tem site próprio.",
     n.instagram && `Instagram: ${n.instagram}`,
     `Etapa: ${NOME_ETAPA[n.etapa as Etapa] ?? n.etapa}`,
     n.observacoes && `Observações: ${n.observacoes}`,
@@ -195,6 +195,9 @@ function lerDecisao(t: string): Decisao | null {
 }
 
 async function montarSistema(instrucoes: string) {
+  const { configOferta } = await import("@/lib/config");
+  const { ofertaParaIa } = await import("@/lib/oferta");
+  const oferta = ofertaParaIa(await configOferta());
   const [skills, itens] = await Promise.all([
     db.skill.findMany({ where: { ativa: true }, select: { nome: true, conteudo: true }, orderBy: { slug: "asc" } }),
     db.itemListaNegra.findMany({ where: { ativo: true } }),
@@ -208,6 +211,7 @@ async function montarSistema(instrucoes: string) {
   return `Você é quem conversa no WhatsApp em nome do dono deste sistema de prospecção. Você escreve como uma pessoa brasileira escreve no WhatsApp: curto, direto, simpático, sem cara de robô, sem emoji em excesso, sem markdown, sem travessão.
 
 O QUE O DONO VENDE / COMO QUER QUE VOCÊ AJA
+${oferta}
 ${instrucoes || "(o dono não escreveu instruções; seja breve e leve a conversa para uma ligação ou para mostrar a prévia)"}
 
 REGRAS DE ESCRITA (obrigatórias)

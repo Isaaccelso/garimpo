@@ -81,7 +81,7 @@ export default async function Previas() {
                       <a href={`/p/${p.slug}`} target="_blank" rel="noreferrer" className="btn btn-linha btn-sm">
                         Abrir
                       </a>
-                      <Copiar texto={`${base}/p/${p.slug}`} rotulo="Link" />
+                      <Copiar texto={p.linkPublico || `${base}/p/${p.slug}`} rotulo={p.linkPublico ? "Link (Cloudflare)" : "Link"} />
                     </span>
                   </td>
                 </tr>

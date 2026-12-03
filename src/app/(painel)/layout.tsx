@@ -1,5 +1,6 @@
 import { redirect } from "next/navigation";
 
+import { BarraTopo } from "@/components/barra-topo";
 import { Menu } from "@/components/menu";
 import { configGeral, resumoIntegracoes } from "@/lib/config";
 import { db } from "@/lib/db";
@@ -28,6 +29,7 @@ export default async function LayoutPainel({ children }: { children: React.React
         { href: "/", nome: "Visão geral", icone: "visao" as const },
         { href: "/esteira", nome: "Esteira", icone: "esteira" as const },
         { href: "/captura", nome: "Captura", conta: capturasAtivas, icone: "captura" as const },
+        { href: "/rastreamento", nome: "Rastreamento", icone: "cursor" as const },
         { href: "/conversas", nome: "Conversas", conta: naoLidas, icone: "conversas" as const },
         { href: "/travas", nome: "Travas", icone: "escudo" as const },
       ],
@@ -55,13 +57,22 @@ export default async function LayoutPainel({ children }: { children: React.React
         { href: "/conta", nome: "Conta e sistema", icone: "conta" as const },
       ],
     },
-    { nome: "Comunidade", itens: [{ href: "/pedagio", nome: "Pedágio", icone: "pedagio" as const }] },
+    {
+      nome: "Comunidade",
+      itens: [
+        { href: "/obrigado", nome: "Obrigado e novidades", icone: "estrela" as const },
+        { href: "/pedagio", nome: "Pedágio", icone: "pedagio" as const },
+      ],
+    },
   ];
   return (
     <div className="min-h-[100svh]">
       <Menu nomeSistema={geral.nomeSistema} usuario={usuario.nome} email={usuario.email} grupos={grupos} sair={sair} conexoes={{ checkout: !!resumo.checkout?.ativo, whatsapp: !!resumo.whatsapp?.ativo, rastro: !!resumo.rastro?.ativo, email: !!resumo.email?.ativo }} />
       <div className="conteudo-painel">
-        <main className="mx-auto w-full max-w-[1240px] px-4 pb-24 pt-7 sm:px-10 sm:pt-10">{children}</main>
+        <main className="mx-auto w-full max-w-[1240px] px-4 pb-24 pt-5 sm:px-10 sm:pt-6">
+          <BarraTopo naoLidas={naoLidas} telas={grupos.flatMap((g) => g.itens.map((i) => ({ href: i.href, nome: i.nome })))} />
+          {children}
+        </main>
       </div>
     </div>
   );

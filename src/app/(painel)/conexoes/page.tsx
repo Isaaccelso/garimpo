@@ -10,7 +10,7 @@ import { enderecosWebhook } from "@/lib/webhooks";
 
 export const metadata = { title: "Conexões" };
 
-const ICONE: Record<GrupoId, NomeIcone> = { checkout: "cartao", whatsapp: "mensagem", rastro: "captura", email: "email", ia: "brilho", transcricao: "conversas", voz: "robo" };
+const ICONE: Record<GrupoId, NomeIcone> = { checkout: "cartao", whatsapp: "mensagem", rastro: "captura", email: "email", ia: "brilho", transcricao: "conversas", voz: "robo", publicacao: "link" };
 
 export default async function Conexoes({ searchParams }: { searchParams: Promise<{ g?: string; p?: string }> }) {
   const { g, p } = await searchParams;
@@ -19,7 +19,7 @@ export default async function Conexoes({ searchParams }: { searchParams: Promise
   return (
     <>
       <Cabecalho sobre="Sistema" titulo="Conexões" sub="Pagamento, WhatsApp, busca, e-mail, IA, transcrição de áudio e voz: cada um conecta o que quiser. As chaves ficam cifradas no seu banco; a tela só mostra o final delas." />
-      <nav className="escalonado mb-8 grid grid-cols-2 gap-3 sm:grid-cols-4 xl:grid-cols-7" aria-label="Grupos">
+      <nav className="escalonado mb-8 grid grid-cols-2 gap-3 sm:grid-cols-4" aria-label="Grupos">
         {GRUPOS.map((x) => {
           const sel = x.id === grupoId;
           const emUso = resumo[x.id]?.ativo;

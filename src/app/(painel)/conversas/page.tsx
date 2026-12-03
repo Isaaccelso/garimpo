@@ -170,14 +170,11 @@ export default async function Conversas({ searchParams }: { searchParams: Promis
     : [];
 
   return (
-    <div className="-mb-24 flex flex-col lg:h-[calc(100svh-80px)]">
+    <div className="-mb-24 flex flex-col lg:h-[calc(100svh-130px)]">
       {(s.estado === "aguardando_qr" || s.estado === "reconectando") && <Atualizar segundos={4} />}
       {conectado && <Atualizar segundos={20} />}
       <header className={`mb-5 flex-wrap items-end justify-between gap-4 ${aberta ? "hidden lg:flex" : "flex"}`}>
-        <div>
-          <p className="sobrelinha mb-2">Operação</p>
-          <h1 className="text-[30px] leading-none sm:text-[36px]">Conversas</h1>
-        </div>
+        <span />
         <div className="flex flex-wrap items-center gap-2">
           <span className={`selo h-9 gap-2 px-3.5 text-[13px] ${conectado ? "selo-ok" : s.estado === "aguardando_qr" ? "selo-alerta" : "selo-erro"}`}>
             <span className={`h-2 w-2 rounded-full ${conectado ? "bg-ok" : s.estado === "aguardando_qr" ? "bg-alerta" : "bg-erro"}`} />
@@ -390,7 +387,7 @@ export default async function Conversas({ searchParams }: { searchParams: Promis
                 negocioId={conversa.id}
                 temIa={!!ia}
                 temVoz={!!voz}
-                sugestao={conversa.previas[0] ? `Ex.: Fiz uma prévia do site de vocês: ${base}/p/${conversa.previas[0].slug}` : undefined}
+                sugestao={conversa.previas[0] ? `Ex.: Fiz uma prévia para vocês: ${conversa.previas[0].linkPublico || `${base}/p/${conversa.previas[0].slug}`}` : undefined}
                 bloqueio={envio && !envio.pode && ["conversa_parada", "descartado", "sem_whatsapp", "modo_teste"].includes(envio.motivo ?? "") ? envio.mensagem : null}
               />
             </>

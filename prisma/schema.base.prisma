@@ -211,8 +211,39 @@ model Previa {
   vistaEm   DateTime?
   criadoEm  DateTime @default(now())
   expiraEm  DateTime
+  /// Endereço da prévia no Cloudflare Pages (quando publicada lá).
+  linkPublico String?
+  publicadaEm DateTime?
+  eventos   EventoPrevia[]
 
   @@index([negocioId])
+}
+
+/// O que a pessoa fez na prévia: abriu, clicou, rolou e saiu.
+model EventoPrevia {
+  id        String   @id @default(cuid())
+  previaId  String
+  previa    Previa   @relation(fields: [previaId], references: [id], onDelete: Cascade)
+  /// Uma visita (aba aberta): junta os eventos da mesma pessoa naquela vez.
+  sessao    String
+  /// ABRIU | CLIQUE | ROLAGEM | SAIU
+  tipo      String
+  /// Clique: posição em % da largura e em px do topo da página; largura da tela.
+  x         Float?
+  y         Float?
+  largura   Int?
+  /// Clique: o que foi clicado (texto curto) e se era link/botão (href).
+  alvo      String?
+  href      String?
+  /// Rolagem: até quantos % desceu. Saída: segundos na página.
+  valor     Int?
+  /// celular | tablet | computador · onde estava (painel ou cloudflare)
+  aparelho  String?
+  origem    String?
+  criadoEm  DateTime @default(now())
+
+  @@index([previaId, criadoEm])
+  @@index([sessao])
 }
 
 /// O que nunca pode sair num texto (mensagem, prévia, copy).

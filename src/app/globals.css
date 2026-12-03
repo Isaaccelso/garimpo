@@ -745,3 +745,51 @@ p {
 .rolagem-wa::-webkit-scrollbar { width: 6px; }
 .rolagem-wa::-webkit-scrollbar-thumb { background: var(--wa-borda); border-radius: 999px; }
 .rolagem-wa::-webkit-scrollbar-track { background: transparent; }
+
+/* Troca de tema: sem transições descompassadas, um fade só da tela inteira. */
+html.sem-transicao *,
+html.sem-transicao *::before,
+html.sem-transicao *::after {
+  transition: none !important;
+}
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 240ms;
+  animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Visão geral: painel noturno (escuro nos dois temas) e listra dourada das barras. */
+.painel-noite {
+  --pn-fundo: #17191f;
+  --pn-cartao: #2a313c;
+  --pn-cartao-2: #323a47;
+  --pn-linha: rgba(255, 255, 255, 0.08);
+  --pn-tinta: #f3f4f6;
+  --pn-tinta-3: rgba(243, 244, 246, 0.56);
+  background: var(--pn-fundo);
+  color: var(--pn-tinta);
+}
+:root[data-tema="escuro"] .painel-noite {
+  --pn-fundo: #111318;
+  box-shadow: inset 0 0 0 1px var(--linha);
+}
+.listra-ouro {
+  background-image: repeating-linear-gradient(-45deg, #e3ad35 0 5px, #f5d27a 5px 10px);
+}
+
+/* Obrigado: xícara de café com vapor subindo. */
+.cafe { position: relative; display: block; width: 92px; height: 92px; flex-shrink: 0; }
+.cafe-xicara { position: absolute; left: 14px; bottom: 16px; width: 52px; height: 40px; border-radius: 4px 4px 22px 22px; background: #f5efe6; box-shadow: inset 0 -6px 0 rgba(0, 0, 0, 0.06); overflow: hidden; }
+.cafe-liquido { position: absolute; left: 4px; right: 4px; top: 4px; height: 9px; border-radius: 50%; background: radial-gradient(circle at 40% 40%, #a47148, #6f4e37 70%); }
+.cafe-asa { position: absolute; left: 60px; bottom: 26px; width: 18px; height: 18px; border: 5px solid #f5efe6; border-left: 0; border-radius: 0 12px 12px 0; }
+.cafe-pires { position: absolute; left: 4px; bottom: 9px; width: 74px; height: 9px; border-radius: 50%; background: #e6ddd0; }
+.cafe-vapor { position: absolute; bottom: 58px; width: 7px; height: 22px; border-radius: 99px; background: linear-gradient(to top, rgba(160, 160, 160, 0.55), transparent); filter: blur(1.5px); opacity: 0; animation: cafe-vapor 2.6s ease-in-out infinite; }
+.cafe-vapor:nth-child(1) { left: 24px; }
+.cafe-vapor:nth-child(2) { left: 37px; animation-delay: 0.8s; }
+.cafe-vapor:nth-child(3) { left: 50px; animation-delay: 1.6s; }
+@keyframes cafe-vapor {
+  0% { transform: translateY(6px) scaleY(0.6); opacity: 0; }
+  35% { opacity: 0.9; }
+  100% { transform: translateY(-18px) translateX(3px) scaleY(1.1); opacity: 0; }
+}
+@media (prefers-reduced-motion: reduce) { .cafe-vapor { animation: none; opacity: 0.5; } }

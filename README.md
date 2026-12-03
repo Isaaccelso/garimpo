@@ -8,6 +8,15 @@
 <p align="center">Prospecção do começo ao fim: do Google Maps ao Pix, sem planilha no meio.</p>
 
 
+## ✨ Novidades da v0.3: prévias no ar e rastreamento
+
+- **Prévias no Cloudflare Pages:** publique cada prévia como um site próprio e, se quiser, publique automaticamente.
+- **Rastreamento:** veja visitas, cliques, rolagem e contatos; o mapa de calor aparece sobre a prévia real.
+- **Painel renovado:** acompanhe o caminho dos negócios e os resultados das prévias, com tema claro ou escuro.
+- **LeadTrack:** fluxo de captura com qualificação de sites e análise de comentários públicos do Instagram.
+
+Para atualizar, pare o sistema e rode `git pull && npm install && npm run setup && npm run tudo`. O setup preserva os tokens existentes.
+
 ## 🎙️ Novidades da v0.2: IA, voz, travas e custos
 
 Pedido da galera (issues [#1](https://github.com/matheusmongarde/garimpo/issues/1) e [#2](https://github.com/matheusmongarde/garimpo/issues/2)) e mais um pouco:
@@ -61,6 +70,7 @@ Dentro do sistema, a seção **Pedágio** tem os mesmos links.
 Sistema de prospecção completo, aberto e grátis. Você baixa, sobe onde quiser (seu computador, uma VPS, a Vercel) e liga as suas próprias contas:
 
 - **Captura de leads (LeadTrack)** — busca no Google Maps, verifica a qualidade dos sites, prioriza negócios e encontra potenciais clientes nos comentários do Instagram.
+- **Rastreamento das prévias** — acompanhamento de visitas, cliques, rolagem e contatos, com mapa de calor sobre a página.
 - **Esteira** — cada negócio anda sozinho: encontrado → prévia pronta → contatado → respondeu → fechado.
 - **Prévias** — importe **qualquer página HTML** e ela vira modelo. Cada negócio ganha um link com o nome, telefone, nota e endereço dele.
 - **Conversas** — com cara de WhatsApp. QR code (Baileys), Evolution API, API oficial da Meta ou Z-API. Toda mensagem passa por travas (modo teste, limite por dia, intervalo entre mensagens frias) e pela lista negra. Áudio chega transcrito; dá para responder em voz.
@@ -81,7 +91,7 @@ Nada de chave minha aqui dentro: cada pessoa cola as dela no painel, e elas fica
 Precisa do [Node.js 20.19+](https://nodejs.org) (Mac, Windows ou Linux).
 
 ```bash
-git clone https://github.com/matheusmongarde/garimpo.git
+git clone https://github.com/Isaaccelso/garimpo.git
 cd garimpo
 npm install
 npm run setup     # escolhe o banco, gera o .env e instala LeadTrack, WhatsApp e voz
@@ -131,7 +141,7 @@ npm run build
 npm i -g pm2 && pm2 start ecosystem.config.cjs && pm2 save
 ```
 
-Na VPS, o processo `garimpo-captura` é iniciado pelo PM2 junto com o painel. O Docker compila o scraper gosom durante o build. Para usar PM2 sem Docker, instale o scraper gosom ou escolha Google Places; defina `GOOGLE_MAPS_SCRAPER_BIN` no `.env` para apontar para o executável.
+Na VPS, o PM2 inicia `garimpo-captura` (LeadTrack) junto com o painel. O Docker compila o scraper gosom durante o build. Para usar PM2 sem Docker, instale o scraper gosom ou escolha Google Places; defina `GOOGLE_MAPS_SCRAPER_BIN` no `.env` para apontar para o executável.
 
 ### Docker
 

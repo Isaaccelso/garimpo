@@ -4,6 +4,7 @@ import Link from "next/link";
 import { ativarConexao, removerConexao, salvarConexao } from "@/acoes/conexoes";
 import { Confirmar, Copiar, Enviar, Form } from "@/components/cliente";
 import { Expansivel } from "@/components/gaveta";
+import { GuiaTokenCloudflare } from "@/components/guia-cloudflare";
 import { BotaoTestar } from "@/components/testar";
 import { LogoMarca } from "@/components/marcas";
 import { Campo } from "@/components/ui";
@@ -109,6 +110,12 @@ export function Integracao({ grupoId, resumo, escolhido, hrefDe, proximo, webhoo
           </p>
         )}
       </section>
+
+      {atual.id === "cloudflare_pages" && (
+        <Expansivel icone="livro" titulo="Como criar o token (passo a passo)" resumo="O que marcar no Cloudflare, com o desenho da tela" acao="Ver" aberto={!salvo}>
+          <GuiaTokenCloudflare />
+        </Expansivel>
+      )}
 
       <Expansivel
         key={atual.id}
