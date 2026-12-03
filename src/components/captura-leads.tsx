@@ -305,7 +305,7 @@ export function CapturaLeads({ iniciais, fonteInicial, temSessao, temIa }: { ini
                 })}</div></section>;
               })}</div>
               <p className="mb-3 text-[12px] text-tinta-3">{nichos.length}/15 nichos selecionados</p>
-              {nichos.length > 0 && <ul aria-label="Nichos selecionados" className="mb-3 flex flex-wrap gap-2">{nichos.map((nicho) => <li key={normalizarNicho(nicho)} className="flex items-center gap-2 rounded-lg border border-acao/30 bg-acao-suave px-3 py-1.5 text-[12px] text-acao">{nicho}<button type="button" aria-label={`Remover nicho ${nicho}`} onClick={() => setNichos((atual) => atual.filter((item) => normalizarNicho(item) !== normalizarNicho(nicho))}>×</button></li>)}</ul>}
+              {nichos.length > 0 && <ul aria-label="Nichos selecionados" className="mb-3 flex flex-wrap gap-2">{nichos.map((nicho) => <li key={normalizarNicho(nicho)} className="flex items-center gap-2 rounded-lg border border-acao/30 bg-acao-suave px-3 py-1.5 text-[12px] text-acao">{nicho}<button type="button" aria-label={`Remover nicho ${nicho}`} onClick={() => setNichos((atual) => atual.filter((item) => normalizarNicho(item) !== normalizarNicho(nicho)))}>×</button></li>)}</ul>}
               <div className="mb-3 flex gap-2">
                 <input value={nichoNovo} onChange={(e) => setNichoNovo(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); adicionarNicho(nichoNovo); } }} placeholder="Adicionar outro nicho" maxLength={100} className="h-10 min-w-0 flex-1 rounded-lg border border-linha bg-superficie px-3 text-[13px] outline-none focus:border-foco" />
                 <button type="button" onClick={() => adicionarNicho(nichoNovo)} className="btn btn-linha btn-sm">Adicionar</button>
