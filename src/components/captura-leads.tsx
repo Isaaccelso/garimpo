@@ -21,7 +21,12 @@ type Captura = {
 };
 
 const SUGESTOES = ["barbearia", "clínica de estética", "pet shop", "dentista", "advogado", "nutricionista", "academia", "restaurante"];
-const NICHOS = ["barbearia", "clínica de estética", "dentista", "advogado", "pet shop", "academia", "restaurante", "imobiliária", "oficina mecânica", "salão de beleza", "fisioterapeuta", "arquiteto"];
+const CATALOGO_NICHOS = {
+  "Saúde e bem-estar": ["clínica de estética", "dentista", "fisioterapeuta", "nutricionista", "psicólogo", "academia"],
+  "Casa e serviços": ["advogado", "arquiteto", "imobiliária", "oficina mecânica", "eletricista", "encanador"],
+  "Comércio e alimentação": ["barbearia", "pet shop", "restaurante", "salão de beleza", "cafeteria", "loja de roupas"],
+} as const;
+const normalizarNicho = (valor: string) => valor.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase("pt-BR");
 const emAndamento = (x?: Captura | null) => x?.status === "FILA" || x?.status === "BUSCANDO";
 
 function dataCurta(value: string) {
@@ -118,6 +123,7 @@ export function CapturaLeads({ iniciais, fonteInicial, temSessao, temIa }: { ini
   const [limite, setLimite] = useState("30");
   const [nichos, setNichos] = useState<string[]>([]);
   const [nichoNovo, setNichoNovo] = useState("");
+  const [filtroNicho, setFiltroNicho] = useState("");
   const [areas, setAreas] = useState<AreaCaptura[]>([]);
   const [raio, setRaio] = useState("5000");
   const [postUrl, setPostUrl] = useState("");
@@ -157,7 +163,7 @@ export function CapturaLeads({ iniciais, fonteInicial, temSessao, temIa }: { ini
     const novo = value.trim();
     if (!novo) return;
     if (nichos.length >= 15) { setMensagem("Cada captura aceita até quinze nichos."); return; }
-    if (!nichos.some((x) => x.toLowerCase() === novo.toLowerCase())) setNichos((atual) => [...atual, novo]);
+    if (!nichos.some((x) => normalizarNicho(x) === normalizarNicho(novo))) setNichos((atual) => [...atual, novo]);
     setNichoNovo("");
     setMensagem("");
   }
@@ -288,7 +294,18 @@ export function CapturaLeads({ iniciais, fonteInicial, temSessao, temIa }: { ini
               <div className="mt-2 flex flex-wrap gap-2">{SUGESTOES.map((s) => <button key={s} type="button" onClick={() => setQueries((v) => `${v}${v.trim() ? "\n" : ""}${s}${cidade ? ` em ${cidade}` : ""}`)} className="rounded-full border border-dashed border-linha-forte px-3 py-1 text-[12px] text-tinta-3 hover:border-acao hover:text-tinta">+ {s}</button>)}</div>
             </> : <>
               <p className="mb-3 text-[13px] text-tinta-3">Escolha nichos e clique no mapa para marcar os centros e raios da busca.</p>
-              <div className="mb-3 flex flex-wrap gap-2">{NICHOS.map((s) => <button key={s} type="button" onClick={() => adicionarNicho(s)} className={`rounded-full border px-3 py-1.5 text-[12px] ${nichos.includes(s) ? "border-acao bg-acao-suave text-acao" : "border-linha text-tinta-3 hover:border-linha-forte"}`}>{s}</button>)}</div>
+              <label className="mb-2 block text-[12px] font-semibold text-tinta-2" htmlFor="filtro-catalogo-nichos">Buscar no catálogo</label>
+              <input id="filtro-catalogo-nichos" type="search" value={filtroNicho} onChange={(e) => setFiltroNicho(e.target.value)} placeholder="Ex.: clinica, pet shop…" className="mb-3 h-10 w-full rounded-lg border border-linha bg-superficie px-3 text-[13px] outline-none focus:border-foco" />
+              <div className="mb-3 max-h-64 space-y-3 overflow-y-auto rounded-xl border border-linha bg-fundo p-3">{Object.entries(CATALOGO_NICHOS).map(([categoria, opcoes]) => {
+                const visiveis = opcoes.filter((opcao) => normalizarNicho(opcao).includes(normalizarNicho(filtroNicho.trim())));
+                if (!visiveis.length) return null;
+                return <section key={categoria}><h3 className="mb-2 text-[11px] font-semibold uppercase tracking-wide text-tinta-3">{categoria}</h3><div className="flex flex-wrap gap-2">{visiveis.map((s) => {
+                  const marcado = nichos.some((item) => normalizarNicho(item) === normalizarNicho(s));
+                  return <button key={s} type="button" aria-pressed={marcado} disabled={!marcado && nichos.length >= 15} onClick={() => marcado ? setNichos((atual) => atual.filter((item) => normalizarNicho(item) !== normalizarNicho(s))) : adicionarNicho(s)} className={`rounded-full border px-3 py-1.5 text-[12px] disabled:cursor-not-allowed disabled:opacity-50 ${marcado ? "border-acao bg-acao-suave text-acao" : "border-linha text-tinta-3 hover:border-linha-forte"}`}>{marcado ? "✓ " : "+ "}{s}</button>;
+                })}</div></section>;
+              })}</div>
+              <p className="mb-3 text-[12px] text-tinta-3">{nichos.length}/15 nichos selecionados</p>
+              {nichos.length > 0 && <ul aria-label="Nichos selecionados" className="mb-3 flex flex-wrap gap-2">{nichos.map((nicho) => <li key={normalizarNicho(nicho)} className="flex items-center gap-2 rounded-lg border border-acao/30 bg-acao-suave px-3 py-1.5 text-[12px] text-acao">{nicho}<button type="button" aria-label={`Remover nicho ${nicho}`} onClick={() => setNichos((atual) => atual.filter((item) => normalizarNicho(item) !== normalizarNicho(nicho))}>×</button></li>)}</ul>}
               <div className="mb-3 flex gap-2">
                 <input value={nichoNovo} onChange={(e) => setNichoNovo(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); adicionarNicho(nichoNovo); } }} placeholder="Adicionar outro nicho" maxLength={100} className="h-10 min-w-0 flex-1 rounded-lg border border-linha bg-superficie px-3 text-[13px] outline-none focus:border-foco" />
                 <button type="button" onClick={() => adicionarNicho(nichoNovo)} className="btn btn-linha btn-sm">Adicionar</button>
