@@ -8,6 +8,7 @@ import { Confirmar, Copiar, Enviar, Form } from "@/components/cliente";
 import { Expansivel, Gaveta } from "@/components/gaveta";
 import { CamposPrevia } from "@/components/gerar-previa";
 import { Icone } from "@/components/icones";
+import { NotaAcoes } from "@/components/nota-acoes";
 import { Avatar, Campo, dataHora, quando, SeloEtapa } from "@/components/ui";
 import { ativo, enderecoPublico } from "@/lib/config";
 import { db } from "@/lib/db";
@@ -248,14 +249,9 @@ export default async function Negocio({ params }: { params: Promise<{ id: string
                   <li key={e.id} className="relative pb-4 pl-6 last:pb-0">
                     <span className={`absolute -left-[5px] top-1.5 h-2.5 w-2.5 rounded-full ring-4 ring-superficie ${e.tipo === "PAGAMENTO" ? "bg-ok" : e.tipo === "RESPOSTA_RECEBIDA" ? "bg-acao" : "bg-linha-forte"}`} />
                     {e.tipo === "NOTA" ? (
-                      <div className="flex flex-col gap-2">
-                        <Form acao={editarNota.bind(null, n.id, e.id)} className="flex flex-col gap-2 sm:flex-row">
-                          <textarea name="texto" defaultValue={e.texto} maxLength={4000} required className="campo min-h-16 flex-1" aria-label="Editar anotação" />
-                          <Enviar className="btn btn-linha btn-sm self-start">Salvar</Enviar>
-                        </Form>
-                        <form action={apagarNota.bind(null, n.id, e.id)}>
-                          <Confirmar className="btn btn-fantasma btn-sm text-erro" texto="Confirmar exclusão">Excluir anotação</Confirmar>
-                        </form>
+                      <div className="flex flex-col gap-2 sm:flex-row sm:items-start">
+                        <p className="min-w-0 flex-1 whitespace-pre-wrap break-words text-[14px] leading-snug">{e.texto}</p>
+                        <NotaAcoes texto={e.texto} editar={editarNota.bind(null, n.id, e.id)} excluir={apagarNota.bind(null, n.id, e.id)} />
                       </div>
                     ) : <p className="text-[14px] leading-snug">{e.texto}</p>}
                     <p className="mt-0.5 text-[12px] text-tinta-3">
