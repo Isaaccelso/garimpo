@@ -101,6 +101,23 @@ export async function anotar(id: string, _: Resultado, f: FormData): Promise<Res
   return { ok: true };
 }
 
+export async function editarNota(negocioId: string, eventoId: string, _: Resultado, f: FormData): Promise<Resultado> {
+  await exigirUsuario();
+  const t = texto(f, "texto");
+  if (!t) return { ok: false, mensagem: "Escreva a nota." };
+  if (t.length > 4000) return { ok: false, mensagem: "A nota deve ter até 4.000 caracteres." };
+  const atualizada = await db.evento.updateMany({ where: { id: eventoId, negocioId, tipo: "NOTA" }, data: { texto: t } });
+  if (!atualizada.count) return { ok: false, mensagem: "Anotação não encontrada." };
+  revalidatePath(`/negocios/${negocioId}`);
+  return { ok: true, mensagem: "Anotação atualizada." };
+}
+
+export async function apagarNota(negocioId: string, eventoId: string) {
+  await exigirUsuario();
+  await db.evento.deleteMany({ where: { id: eventoId, negocioId, tipo: "NOTA" } });
+  revalidatePath(`/negocios/${negocioId}`);
+}
+
 export async function pausarConversa(id: string, pausar: boolean) {
   const autor = await eu();
   await db.negocio.update({ where: { id }, data: { conversaPausada: pausar } });

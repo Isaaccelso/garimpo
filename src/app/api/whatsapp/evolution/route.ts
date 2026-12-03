@@ -1,3 +1,5 @@
+import { loggedRoute } from "@/lib/observability-next";
+import { failure, observedFetch } from "@/lib/observability";
 import { integracao } from "@/lib/config";
 import { receberMensagem } from "@/lib/conversa";
 import { marcaValida } from "@/lib/webhooks";
@@ -13,7 +15,7 @@ function buscarAudio(m: Msg) {
     if (m.message?.base64) return Buffer.from(m.message.base64, "base64");
     const v = await integracao("whatsapp", "evolution");
     if (!v) throw new Error("Evolution sem configuração");
-    const r = await fetch(`${String(v.url).replace(/\/+$/, "")}/chat/getBase64FromMediaMessage/${encodeURIComponent(String(v.instancia))}`, {
+    const r = await observedFetch('webhook_or_capture.http', `${String(v.url).replace(/\/+$/, "")}/chat/getBase64FromMediaMessage/${encodeURIComponent(String(v.instancia))}`, {
       method: "POST",
       headers: { "content-type": "application/json", apikey: String(v.apiKey) },
       body: JSON.stringify({ message: { key: { id: m.key?.id } }, convertToMp4: false }),
@@ -25,7 +27,7 @@ function buscarAudio(m: Msg) {
   };
 }
 
-export async function POST(req: Request) {
+async function handlePOST(req: Request) {
   if (!(await marcaValida("evolution", new URL(req.url).searchParams.get("t")))) return Response.json({ ok: false }, { status: 401 });
   const e = (await req.json().catch(() => ({}))) as { event?: string; data?: Msg | Msg[] };
   if (!/messages[._]upsert/i.test(e.event ?? "")) return Response.json({ ok: true });
@@ -39,3 +41,5 @@ export async function POST(req: Request) {
   }
   return Response.json({ ok: true });
 }
+
+export const POST = loggedRoute("/api/whatsapp/evolution", handlePOST);
