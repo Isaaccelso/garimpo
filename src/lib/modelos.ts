@@ -1,7 +1,7 @@
 /**
  * Modelos de prévia: qualquer página HTML vira modelo.
  *
- * 1. A pessoa importa o .html (ou cola o código).
+ * 1. A pessoa importa um .html, ZIP ou pasta de site (ou cola o código).
  * 2. O sistema acha os textos que parecem nome, telefone, endereço, título...
  *    e sugere trocar cada um por uma variável.
  * 3. Ela confirma as trocas (ou escreve {{nome}} direto no HTML).

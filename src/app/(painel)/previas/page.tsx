@@ -45,7 +45,7 @@ export default async function Previas() {
           })}
         </ul>
       ) : (
-        <Vazio titulo="Nenhum modelo" texto="Importe o .html de uma página que você já fez. O sistema acha nome, telefone e endereço e transforma em variáveis." acao={<Link href="/previas/modelos/novo" className="btn btn-acao btn-sm">Importar modelo</Link>} />
+        <Vazio titulo="Nenhum modelo" texto="Importe um HTML, ZIP ou pasta de um site. O sistema acha nome, telefone e endereço e transforma em variáveis." acao={<Link href="/previas/modelos/novo" className="btn btn-acao btn-sm">Importar modelo</Link>} />
       )}
 
       <h2 className="mb-4 mt-12 text-[19px]">Prévias geradas</h2>

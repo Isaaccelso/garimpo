@@ -8,7 +8,7 @@ export const metadata = { title: "Importar modelo" };
 export default function NovoModelo() {
   return (
     <>
-      <Cabecalho titulo="Importar modelo" voltar={{ href: "/previas", texto: "Prévias e modelos" }} sub="Use um HTML de arquivo único: CSS dentro do arquivo e imagens por link (https://…). Na próxima tela você escolhe o que vira variável." />
+      <Cabecalho titulo="Importar modelo" voltar={{ href: "/previas", texto: "Prévias e modelos" }} sub="Envie um HTML, um ZIP ou escolha uma pasta. CSS, imagens, fontes e scripts locais são incorporados para a prévia funcionar completa." />
       <Form acao={criarModelo} className="caixa max-w-[760px] p-5">
         <div className="flex flex-col gap-5">
           <Campo rotulo="Nome do modelo">

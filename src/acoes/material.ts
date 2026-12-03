@@ -29,7 +29,7 @@ const slug = (s: string) =>
 
 // ------------------------------------------------------------ modelos
 
-const LIMITE_HTML = 2_000_000;
+const LIMITE_HTML = 18_000_000;
 
 export async function criarModelo(_: Resultado, f: FormData): Promise<Resultado> {
   await exigirUsuario();
@@ -37,12 +37,12 @@ export async function criarModelo(_: Resultado, f: FormData): Promise<Resultado>
   let html = String(f.get("html") ?? "");
   const arquivo = f.get("arquivo");
   if (arquivo instanceof File && arquivo.size > 0) {
-    if (arquivo.size > LIMITE_HTML) return { ok: false, mensagem: "Arquivo maior que 2 MB. Tire imagens embutidas em base64 e use links." };
+    if (arquivo.size > LIMITE_HTML) return { ok: false, mensagem: "Arquivo maior que 18 MB." };
     html = await arquivo.text();
   }
   if (!nome) return { ok: false, mensagem: "Dê um nome ao modelo." };
   if (!/<html|<body|<div|<section|<main/i.test(html)) return { ok: false, mensagem: "Isso não parece uma página HTML." };
-  if (html.length > LIMITE_HTML) return { ok: false, mensagem: "HTML maior que 2 MB." };
+  if (html.length > LIMITE_HTML) return { ok: false, mensagem: "HTML maior que 18 MB." };
   let s = slug(nome);
   if (await db.modelo.findUnique({ where: { slug: s } })) s = `${s}-${Date.now().toString(36).slice(-4)}`;
   const m = await db.modelo.create({ data: { nome, slug: s, html } });
@@ -54,7 +54,7 @@ export async function salvarModelo(id: string, _: Resultado, f: FormData): Promi
   const html = String(f.get("html") ?? "");
   const nome = t(f, "nome");
   if (!nome || html.length < 20) return { ok: false, mensagem: "Nome e HTML são obrigatórios." };
-  if (html.length > LIMITE_HTML) return { ok: false, mensagem: "HTML maior que 2 MB." };
+  if (html.length > LIMITE_HTML) return { ok: false, mensagem: "HTML maior que 18 MB." };
   await db.modelo.update({ where: { id }, data: { nome, html, ativo: f.get("ativo") === "on" } });
   revalidatePath(`/previas/modelos/${id}`);
   return { ok: true, mensagem: "Modelo salvo." };
