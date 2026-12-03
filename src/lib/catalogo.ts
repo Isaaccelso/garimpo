@@ -118,9 +118,19 @@ export const GRUPOS: Grupo[] = [
         ],
       },
       {
+        id: "whatsmiau",
+        nome: "WhatsMiau API",
+        resumo: "Conecte pela API hospedada do WhatsMiau. A instância e o QR code são gerenciados pela plataforma.",
+        ondePegar: { texto: "WhatsMiau → API keys", link: "https://app.whatsmiau.dev/dashboard" },
+        campos: [
+          { id: "apiKey", rotulo: "API key", secreto: true },
+          { id: "instancia", rotulo: "Nome da instância", exemplo: "prospeccao" },
+        ],
+      },
+      {
         id: "evolution",
-        nome: "Evolution API",
-        resumo: "Servidor de WhatsApp que você já tem rodando (self-hosted ou contratado).",
+        nome: "Evolution API (self-hosted)",
+        resumo: "Servidor de WhatsApp Evolution instalado e administrado por você.",
         ondePegar: { texto: "Documentação da Evolution API", link: "https://doc.evolution-api.com" },
         campos: [
           { id: "url", rotulo: "URL da Evolution", tipo: "url", exemplo: "https://evolution.seudominio.com" },

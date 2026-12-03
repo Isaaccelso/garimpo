@@ -16,7 +16,7 @@
     "start": "next start",
     "tudo": "node scripts/tudo.mjs",
     "senha": "node scripts/senha.mjs",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "next typegen && tsc --noEmit",
     "postinstall": "node scripts/db.mjs --gerar || true",
     "test:logging": "node --experimental-strip-types --test scripts/observability.test.mjs"
   },

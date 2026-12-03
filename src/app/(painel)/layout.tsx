@@ -69,7 +69,7 @@ export default async function LayoutPainel({ children }: { children: React.React
     <div className="min-h-[100svh]">
       <Menu nomeSistema={geral.nomeSistema} usuario={usuario.nome} email={usuario.email} grupos={grupos} sair={sair} conexoes={{ checkout: !!resumo.checkout?.ativo, whatsapp: !!resumo.whatsapp?.ativo, rastro: !!resumo.rastro?.ativo, email: !!resumo.email?.ativo }} />
       <div className="conteudo-painel">
-        <main className="mx-auto w-full max-w-[1240px] px-4 pb-24 pt-5 sm:px-10 sm:pt-6">
+        <main className="mx-auto w-full max-w-[1920px] px-4 pb-24 pt-7 sm:px-10 sm:pt-10">
           <BarraTopo naoLidas={naoLidas} telas={grupos.flatMap((g) => g.itens.map((i) => ({ href: i.href, nome: i.nome })))} />
           {children}
         </main>
