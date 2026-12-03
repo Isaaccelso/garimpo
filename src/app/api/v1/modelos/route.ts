@@ -14,7 +14,7 @@ export const GET = rota(async () => {
 const troca = z.object({ de: z.string().min(1).max(500), para: z.string().regex(/^[a-zA-Z_]\w*$/) });
 
 export const POST = rota(async (req) => {
-  const d = await corpo(req, z.object({ nome: z.string().trim().min(2).max(100), html: z.string().min(20).max(2_000_000), trocas: z.array(troca).max(100).default([]) }));
+  const d = await corpo(req, z.object({ nome: z.string().trim().min(2).max(100), html: z.string().min(20).max(18_000_000), trocas: z.array(troca).max(100).default([]) }));
   const base = d.nome.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 50) || "modelo";
   const slug = (await db.modelo.findUnique({ where: { slug: base } })) ? `${base}-${Date.now().toString(36).slice(-4)}` : base;
   const m = await db.modelo.create({ data: { nome: d.nome, slug, html: d.html, trocas: JSON.stringify(d.trocas) } });

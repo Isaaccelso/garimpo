@@ -168,7 +168,7 @@ O serviço LeadTrack e o WhatsApp por QR precisam de uma máquina ligada: rode-o
 
 ## Modelos de prévia
 
-1. **Prévias e modelos → Importar modelo**: arraste um `.html` (CSS dentro do arquivo, imagens por link).
+1. **Prévias e modelos → Importar modelo**: envie um `.html`, um `.zip` ou escolha uma pasta de site. CSS, fontes, imagens e scripts locais são incorporados ao HTML para a prévia funcionar completa.
 2. O sistema acha o nome, telefone, endereço, link do WhatsApp e do Maps e sugere a troca. Você confirma.
 3. Ou escreva direto no HTML: `{{nome}}`, `{{cidade}}`, `{{telefone}}`, `{{whatsapp_link}}`, `{{endereco}}`, `{{nota}}`, `{{avaliacoes}}`, `{{maps_link}}`, `{{categoria}}`, `{{instagram}}`, `{{foto}}`, `{{iniciais}}`, `{{ano}}`.
 4. Qualquer nome novo (`{{slogan}}`) vira um campo na hora de gerar.
