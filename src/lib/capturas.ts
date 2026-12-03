@@ -200,6 +200,7 @@ export async function concluirCaptura(id: string, dados: Record<string, unknown>
         categoria: lead.categoria || undefined,
         endereco: lead.endereco || undefined,
         site: lead.site || undefined,
+        ...(lead.site ? { rdapNomeResponsavel: null, rdapEmailResponsavel: null, rdapConsultadoEm: null } : {}),
         instagram: lead.instagram || undefined,
         nota: lead.nota ?? undefined,
         avaliacoes: lead.avaliacoes ?? undefined,

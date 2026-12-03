@@ -1,6 +1,7 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
+import { after } from "next/server";
 import { redirect } from "next/navigation";
 import { z } from "zod";
 
@@ -14,6 +15,7 @@ import { criarNegocio, moverEtapa, registrarEvento } from "@/lib/negocios";
 import { gerarPrevia } from "@/lib/previas";
 import { exigirUsuario } from "@/lib/sessao";
 import { normalizarNumero } from "@/lib/telefone";
+import { preencherRdapNegocios } from "@/lib/rdap";
 import { whatsapp } from "@/lib/whatsapp";
 import { publicarPrevia, tirarPreviaDoAr } from "@/lib/cloudflare-pages";
 
@@ -52,7 +54,9 @@ export async function editarNegocio(id: string, _: Resultado, f: FormData): Prom
   if (!r.success) return { ok: false, mensagem: r.error.issues[0].message };
   const whatsappNovo = r.data.whatsapp ? normalizarNumero(r.data.whatsapp) : null;
   if (r.data.whatsapp && !whatsappNovo) return { ok: false, mensagem: "WhatsApp inválido. Use DDD + número (ou +código do país)." };
-  const antes = await db.negocio.findUnique({ where: { id }, select: { whatsapp: true } });
+  const antes = await db.negocio.findUnique({ where: { id }, select: { whatsapp: true, site: true } });
+  const siteNovo = r.data.site || null;
+  const siteMudou = antes?.site !== siteNovo;
   await db.negocio.update({
     where: { id },
     data: {
@@ -62,11 +66,13 @@ export async function editarNegocio(id: string, _: Resultado, f: FormData): Prom
       cidade: r.data.cidade || null,
       categoria: r.data.categoria || null,
       endereco: r.data.endereco || null,
-      site: r.data.site || null,
+      site: siteNovo,
+      ...(siteMudou ? { rdapNomeResponsavel: null, rdapEmailResponsavel: null, rdapConsultadoEm: null } : {}),
       instagram: r.data.instagram || null,
       observacoes: r.data.observacoes || null,
     },
   });
+  if (siteMudou && siteNovo) after(() => preencherRdapNegocios([id]));
   revalidatePath(`/negocios/${id}`);
   return { ok: true, mensagem: "Salvo." };
 }

@@ -105,6 +105,9 @@ model Negocio {
   categoria          String?
   endereco           String?
   site               String?
+  rdapNomeResponsavel String?
+  rdapEmailResponsavel String?
+  rdapConsultadoEm    DateTime?
   instagram          String?
   nota               Float?
   avaliacoes         Int?

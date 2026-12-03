@@ -1,20 +1,30 @@
 "use client";
 
 import Link from "next/link";
-import { useOptimistic, useState, useTransition } from "react";
+import { useEffect, useOptimistic, useRef, useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
 
 import { moverCartao } from "@/acoes/operacao";
 import { Avatar } from "@/components/ui";
 import { ETAPAS } from "@/lib/etapas";
 
-export type Cartao = { id: string; nome: string; cidade: string | null; etapa: string; ultimo: string | null; quando: string; valor: string | null; alerta: string | null };
+export type Cartao = { id: string; nome: string; cidade: string | null; responsavelDominio: string | null; emailDominio: string | null; etapa: string; ultimo: string | null; quando: string; valor: string | null; alerta: string | null };
 
 /** Esteira: arrasta o cartão entre colunas (no celular, troca pela lista de etapas). */
-export function Quadro({ cartoes }: { cartoes: Cartao[] }) {
+export function Quadro({ cartoes, atualizarRdap = false }: { cartoes: Cartao[]; atualizarRdap?: boolean }) {
+  const router = useRouter();
+  const atualizacaoRdapAgendada = useRef(false);
   const [, iniciar] = useTransition();
   const [lista, mover] = useOptimistic(cartoes, (atual, { id, etapa }: { id: string; etapa: string }) => atual.map((c) => (c.id === id ? { ...c, etapa } : c)));
   const [sobre, setSobre] = useState<string | null>(null);
   const COR: Record<string, string> = { ENCONTRADO: "var(--tinta-3)", PREVIA_PRONTA: "var(--info)", CONTATADO: "var(--alerta)", RESPONDEU: "var(--acao)", FECHADO: "var(--ok)", DESCARTADO: "var(--erro)" };
+
+  useEffect(() => {
+    if (!atualizarRdap || atualizacaoRdapAgendada.current) return;
+    atualizacaoRdapAgendada.current = true;
+    const temporizador = window.setTimeout(() => router.refresh(), 10_000);
+    return () => window.clearTimeout(temporizador);
+  }, [atualizarRdap, router]);
 
   const soltar = (id: string, etapa: string) => {
     if (lista.find((c) => c.id === id)?.etapa === etapa) return;
@@ -67,6 +77,8 @@ export function Quadro({ cartoes }: { cartoes: Cartao[] }) {
                           {c.nome}
                         </Link>
                         {c.cidade && <p className="text-[12px] text-tinta-3">{c.cidade}</p>}
+                        {c.responsavelDominio && <p className="mt-1 truncate text-[12px] text-tinta-2" title="Responsável pelo domínio">{c.responsavelDominio}</p>}
+                        {c.emailDominio && <a href={`mailto:${c.emailDominio}`} onClick={(ev) => ev.stopPropagation()} className="block truncate text-[12px] text-acao hover:underline" title="E-mail do responsável pelo domínio">{c.emailDominio}</a>}
                       </div>
                     </div>
                     {c.valor && <p className="num mt-1 text-[13px] text-ok">{c.valor}</p>}
