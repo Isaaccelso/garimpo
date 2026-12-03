@@ -172,14 +172,28 @@ async function prepararHtml(html: string, caminhoHtml: string, recursos: Map<str
   return { html: `${doctype}${doc.documentElement.outerHTML}`, recursos: incorporados.size };
 }
 
-function arquivoHtmlPrincipal(recursos: Map<string, Recurso>) {
+function pastaDoCaminho(caminho: string) {
+  return caminho.includes("/") ? caminho.slice(0, caminho.lastIndexOf("/")) : "";
+}
+
+function nomeDaPasta(caminho: string) {
+  const partes = pastaDoCaminho(caminho).split("/").filter(Boolean);
+  return partes[partes.length - 1] ?? "";
+}
+
+function candidatosHtml(recursos: Map<string, Recurso>) {
   const htmls = [...recursos.values()].filter((r) => /\.html?$/i.test(r.caminho));
-  htmls.sort((a, b) => {
-    const indexA = /(?:^|\/)index\.html?$/i.test(a.caminho) ? 0 : 1;
-    const indexB = /(?:^|\/)index\.html?$/i.test(b.caminho) ? 0 : 1;
-    return indexA - indexB || a.caminho.split("/").length - b.caminho.split("/").length || a.caminho.localeCompare(b.caminho);
+  const indices = htmls.filter((r) => /(?:^|\/)index\.html?$/i.test(r.caminho));
+  const candidatas = indices.length ? indices : htmls;
+  const porPasta = new Map<string, Recurso>();
+  for (const recurso of candidatas) {
+    const pasta = pastaDoCaminho(recurso.caminho).toLowerCase();
+    const atual = porPasta.get(pasta);
+    if (!atual || /index\.html?$/i.test(recurso.caminho)) porPasta.set(pasta, recurso);
+  }
+  return [...porPasta.values()].sort((a, b) => {
+    return a.caminho.split("/").length - b.caminho.split("/").length || a.caminho.localeCompare(b.caminho);
   });
-  return htmls[0];
 }
 
 /** Seleciona HTML, arquivo ZIP ou uma pasta de site. */
@@ -187,6 +201,8 @@ export function ImportarHtml() {
   const inputRef = useRef<HTMLInputElement>(null);
   const pastaRef = useRef<HTMLInputElement>(null);
   const [html, setHtml] = useState("");
+  const [modelos, setModelos] = useState<{ nome: string; html: string }[]>([]);
+  const [nome, setNome] = useState("");
   const [nomeArquivo, setNomeArquivo] = useState<string | null>(null);
   const [sobre, setSobre] = useState(false);
   const [processando, setProcessando] = useState(false);
@@ -203,11 +219,15 @@ export function ImportarHtml() {
     setErro("");
     setMensagem("");
     try {
-      const recursos = new Map<string, Recurso>();
-      let total = 0;
+      const prontos: { nome: string; html: string }[] = [];
+      const arquivosDePasta = new Map<string, Recurso>();
+      const htmlDiretos = selecionados.filter((arquivo) => !arquivo.webkitRelativePath && /\.html?$/i.test(arquivo.name));
+
       for (const arquivo of selecionados) {
         if (/\.zip$/i.test(arquivo.name)) {
           if (arquivo.size > LIMITE_RECURSOS) throw new Error("O ZIP passa do limite de 12 MB.");
+          const recursos = new Map<string, Recurso>();
+          let total = 0;
           let excedeu = false;
           const zip = unzipSync(new Uint8Array(await arquivo.arrayBuffer()), {
             filter: ({ name, originalSize }) => {
@@ -218,25 +238,58 @@ export function ImportarHtml() {
             },
           });
           if (excedeu) throw new Error("Os arquivos do modelo passam do limite de 12 MB.");
-          for (const [caminho, bytes] of Object.entries(zip)) recursos.set(normalizarCaminho(caminho).toLowerCase(), { caminho: normalizarCaminho(caminho), bytes });
-        } else {
-          const caminho = normalizarCaminho(arquivo.webkitRelativePath || arquivo.name);
-          if (!EXTENSAO_RECURSO.test(caminho)) continue;
-          total += arquivo.size;
-          if (total > LIMITE_RECURSOS) throw new Error("Os arquivos do modelo passam do limite de 12 MB.");
-          recursos.set(caminho.toLowerCase(), { caminho, arquivo });
+          for (const [caminhoZip, bytes] of Object.entries(zip)) {
+            const caminho = normalizarCaminho(caminhoZip);
+            recursos.set(caminho.toLowerCase(), { caminho, bytes });
+          }
+          const principal = candidatosHtml(recursos)[0];
+          if (!principal) throw new Error(`O ZIP ${arquivo.name} não contém uma página HTML.`);
+          const original = new TextDecoder().decode(principal.bytes!);
+          if (!/<html|<body|<div|<section|<main/i.test(original)) throw new Error(`O index.html de ${arquivo.name} não parece ser uma página HTML.`);
+          const preparado = await prepararHtml(original, principal.caminho, recursos);
+          prontos.push({ nome: nomeDaPasta(principal.caminho) || arquivo.name.replace(/\.zip$/i, "").trim(), html: preparado.html });
+        } else if (arquivo.webkitRelativePath) {
+          const caminho = normalizarCaminho(arquivo.webkitRelativePath);
+          if (EXTENSAO_RECURSO.test(caminho)) arquivosDePasta.set(caminho.toLowerCase(), { caminho, arquivo });
+        } else if (!htmlDiretos.includes(arquivo)) {
+          const caminho = normalizarCaminho(arquivo.name);
+          if (EXTENSAO_RECURSO.test(caminho)) arquivosDePasta.set(caminho.toLowerCase(), { caminho, arquivo });
         }
       }
 
-      const principal = arquivoHtmlPrincipal(recursos);
-      if (!principal) throw new Error("Não encontrei um arquivo .html ou index.html nessa seleção.");
-      const original = principal.bytes ? new TextDecoder().decode(principal.bytes) : await principal.arquivo!.text();
-      if (!/<html|<body|<div|<section|<main/i.test(original)) throw new Error("O arquivo escolhido não parece ser uma página HTML.");
-      const preparado = await prepararHtml(original, principal.caminho, recursos);
-      if (preparado.html.length > LIMITE_HTML) throw new Error("O HTML pronto passa do limite de 18 MB. Remova recursos que não são usados e tente novamente.");
-      setHtml(preparado.html);
-      setNomeArquivo(principal.caminho);
-      setMensagem(`${preparado.recursos} ${preparado.recursos === 1 ? "recurso local incorporado" : "recursos locais incorporados"} · ${(new TextEncoder().encode(preparado.html).length / 1024 / 1024).toFixed(1)} MB prontos`);
+      for (const arquivo of htmlDiretos) {
+        const caminho = normalizarCaminho(arquivo.name);
+        const recursos = new Map([[caminho.toLowerCase(), { caminho, arquivo }]]);
+        const original = await arquivo.text();
+        if (!/<html|<body|<div|<section|<main/i.test(original)) throw new Error(`O arquivo ${arquivo.name} não parece ser uma página HTML.`);
+        const preparado = await prepararHtml(original, caminho, recursos);
+        const base = caminho.replace(/\.html?$/i, "");
+        prontos.push({ nome: base.toLowerCase() === "index" ? "" : base, html: preparado.html });
+      }
+
+      const pastasHtml = candidatosHtml(arquivosDePasta);
+      if (!pastasHtml.length && !prontos.length) throw new Error("Não encontrei um index.html nas pastas ou ZIPs selecionados.");
+      for (const principal of pastasHtml) {
+        const pasta = pastaDoCaminho(principal.caminho);
+        const prefixo = pasta ? `${pasta.toLowerCase()}/` : "";
+        const totalDaPasta = [...arquivosDePasta.values()].filter((r) => !prefixo || r.caminho.toLowerCase().startsWith(prefixo)).reduce((soma, r) => soma + (r.arquivo?.size ?? 0), 0);
+        if (totalDaPasta > LIMITE_RECURSOS) throw new Error(`A pasta ${nomeDaPasta(principal.caminho)} passa do limite de 12 MB.`);
+        const original = principal.arquivo ? await principal.arquivo.text() : new TextDecoder().decode(principal.bytes!);
+        if (!/<html|<body|<div|<section|<main/i.test(original)) throw new Error(`O arquivo ${principal.caminho} não parece ser uma página HTML.`);
+        const preparado = await prepararHtml(original, principal.caminho, arquivosDePasta);
+        prontos.push({ nome: nomeDaPasta(principal.caminho), html: preparado.html });
+      }
+
+      if (prontos.length > 30) throw new Error("Selecione até 30 modelos por vez.");
+      if (prontos.some((modelo) => modelo.html.length > LIMITE_HTML)) throw new Error("Um dos modelos passa do limite de 18 MB de HTML.");
+      if (prontos.length > 1 && new TextEncoder().encode(JSON.stringify(prontos)).byteLength > 40_000_000) throw new Error("Esse lote passa do limite de 40 MB. Importe menos modelos por vez.");
+
+      setModelos(prontos.length > 1 ? prontos : []);
+      setHtml(prontos.length === 1 ? prontos[0].html : "");
+      setNome(prontos.length === 1 ? prontos[0].nome : "");
+      setNomeArquivo(prontos.length > 1 ? `${prontos.length} modelos prontos` : prontos[0].nome || "HTML pronto");
+      const tamanho = new TextEncoder().encode(JSON.stringify(prontos)).byteLength / 1024 / 1024;
+      setMensagem(`${prontos.length} ${prontos.length === 1 ? "modelo pronto" : "modelos prontos"} · ${tamanho.toFixed(1)} MB no total`);
     } catch (e) {
       setErro(e instanceof Error ? e.message : "Não consegui ler esses arquivos.");
     } finally {
@@ -252,6 +305,15 @@ export function ImportarHtml() {
 
   return (
     <div className="flex flex-col gap-3">
+      {modelos.length > 1 ? (
+        <p className="text-[14px] text-tinta-2">Cada modelo receberá o nome da pasta ou do ZIP. Após importar, eles aparecerão na lista de modelos.</p>
+      ) : (
+        <label className="flex flex-col gap-2 text-[14px] font-medium">
+          <span>Nome do modelo</span>
+          <input name="nome" value={nome} onChange={(e) => setNome(e.target.value)} className="campo" placeholder="Ex.: Clínica, tons claros" required />
+        </label>
+      )}
+      {modelos.length > 1 && <input type="hidden" name="modelos" value={JSON.stringify(modelos)} />}
       <div
         onDragOver={(e) => { e.preventDefault(); setSobre(true); }}
         onDragLeave={() => setSobre(false)}
@@ -260,22 +322,22 @@ export function ImportarHtml() {
       >
         <div>
           <p className="font-medium">{processando ? "Lendo o modelo e incorporando os arquivos…" : nomeArquivo ?? "Importe uma página ou um site completo"}</p>
-          <p className="mt-1 text-[13px] text-tinta-3">HTML, ZIP ou pasta · até 12 MB de arquivos</p>
+          <p className="mt-1 text-[13px] text-tinta-3">HTML, vários ZIPs ou a pasta que contém os sites · até 12 MB por modelo</p>
         </div>
         <div className="flex flex-wrap justify-center gap-2">
-          <button type="button" className="btn btn-linha btn-sm" onClick={() => inputRef.current?.click()} disabled={processando}>Escolher HTML ou ZIP</button>
+          <button type="button" className="btn btn-linha btn-sm" onClick={() => inputRef.current?.click()} disabled={processando}>Escolher HTML ou ZIPs</button>
           <button type="button" className="btn btn-linha btn-sm" onClick={() => pastaRef.current?.click()} disabled={processando}>Escolher pasta</button>
         </div>
-        <p className="text-[12px] text-tinta-3">Também pode arrastar um HTML ou ZIP para cá.</p>
-        <input ref={inputRef} type="file" accept=".html,.htm,.zip,text/html,application/zip" className="sr-only" onChange={aoSelecionar} />
+        <p className="text-[12px] text-tinta-3">Para vários sites, selecione a pasta que contém as pastas de cada modelo. O nome de cada pasta vira o nome do modelo.</p>
+        <input ref={inputRef} type="file" multiple accept=".html,.htm,.zip,text/html,application/zip" className="sr-only" onChange={aoSelecionar} />
         <input ref={pastaRef} type="file" multiple className="sr-only" onChange={aoSelecionar} />
       </div>
       {mensagem && <p className="text-[13px] text-tinta-3">{mensagem}</p>}
       {erro && <p role="alert" className="text-[13px] text-erro">{erro}</p>}
-      <details className="text-[14px]" open={!nomeArquivo && html.length > 0}>
+      {modelos.length <= 1 && <details className="text-[14px]" open={!nomeArquivo && html.length > 0}>
         <summary className="cursor-pointer text-tinta-2">Ou cole/edite o código HTML</summary>
-        <textarea name="html" value={html} onChange={(e) => setHtml(e.target.value)} rows={10} className="campo num mt-2 text-[13px]" placeholder="<!doctype html>…" spellCheck={false} />
-      </details>
+        <textarea name="html" value={html} onChange={(e) => { setHtml(e.target.value); setModelos([]); }} rows={10} className="campo num mt-2 text-[13px]" placeholder="<!doctype html>…" spellCheck={false} />
+      </details>}
     </div>
   );
 }

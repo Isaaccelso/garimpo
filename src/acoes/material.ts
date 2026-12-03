@@ -30,9 +30,41 @@ const slug = (s: string) =>
 // ------------------------------------------------------------ modelos
 
 const LIMITE_HTML = 18_000_000;
+const LIMITE_LOTE = 40_000_000;
+
+async function criarRegistroModelo(nome: string, html: string, slugsDoLote = new Set<string>()) {
+  const base = slug(nome);
+  let slugModelo = base;
+  let sufixo = 2;
+  while (slugsDoLote.has(slugModelo) || (await db.modelo.findUnique({ where: { slug: slugModelo } }))) {
+    const fim = `-${sufixo++}`;
+    slugModelo = `${base.slice(0, 50 - fim.length)}${fim}`;
+  }
+  slugsDoLote.add(slugModelo);
+  return db.modelo.create({ data: { nome, slug: slugModelo, html } });
+}
 
 export async function criarModelo(_: Resultado, f: FormData): Promise<Resultado> {
   await exigirUsuario();
+  const lote = String(f.get("modelos") ?? "");
+  if (lote) {
+    let itens: unknown;
+    try {
+      itens = JSON.parse(lote);
+    } catch {
+      return { ok: false, mensagem: "Não consegui ler a lista de modelos selecionados." };
+    }
+    const validacao = z.array(z.object({ nome: z.string().trim().min(1).max(100), html: z.string().min(20).max(LIMITE_HTML) })).min(2).max(30).safeParse(itens);
+    if (!validacao.success) return { ok: false, mensagem: "A seleção precisa ter de 2 a 30 modelos válidos." };
+    if (validacao.data.reduce((total, item) => total + item.html.length, 0) > LIMITE_LOTE) return { ok: false, mensagem: "O lote passa do limite de 40 MB de HTML. Importe menos modelos por vez." };
+    if (validacao.data.some((item) => !/<html|<body|<div|<section|<main/i.test(item.html))) return { ok: false, mensagem: "Um dos arquivos selecionados não parece ser uma página HTML." };
+
+    const slugsDoLote = new Set<string>();
+    for (const item of validacao.data) await criarRegistroModelo(item.nome, item.html, slugsDoLote);
+    revalidatePath("/previas");
+    return { ok: true, mensagem: `${validacao.data.length} modelos importados.`, ir: "/previas" };
+  }
+
   const nome = t(f, "nome");
   let html = String(f.get("html") ?? "");
   const arquivo = f.get("arquivo");
@@ -43,9 +75,7 @@ export async function criarModelo(_: Resultado, f: FormData): Promise<Resultado>
   if (!nome) return { ok: false, mensagem: "Dê um nome ao modelo." };
   if (!/<html|<body|<div|<section|<main/i.test(html)) return { ok: false, mensagem: "Isso não parece uma página HTML." };
   if (html.length > LIMITE_HTML) return { ok: false, mensagem: "HTML maior que 18 MB." };
-  let s = slug(nome);
-  if (await db.modelo.findUnique({ where: { slug: s } })) s = `${s}-${Date.now().toString(36).slice(-4)}`;
-  const m = await db.modelo.create({ data: { nome, slug: s, html } });
+  const m = await criarRegistroModelo(nome, html);
   return { ok: true, ir: `/previas/modelos/${m.id}` };
 }
 
