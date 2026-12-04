@@ -114,7 +114,7 @@ function normalizarInstagram(valor?: string | null) {
  * Cria o negócio, ou devolve o que já existe com o mesmo placeId ou WhatsApp
  * (nunca prospecta o mesmo duas vezes).
  */
-export async function criarNegocio(dados: NovoNegocio, autor: Autor): Promise<{ negocio: { id: string; nome: string }; novo: boolean }> {
+export async function criarNegocio(dados: NovoNegocio, autor: Autor, c: Cliente = db): Promise<{ negocio: { id: string; nome: string }; novo: boolean }> {
   const whatsapp = normalizarNumero(dados.whatsapp ?? null) ?? (dados.whatsapp ? null : normalizarNumero(dados.telefone ?? null));
   const instagram = normalizarInstagram(dados.instagram);
   const ou: Prisma.NegocioWhereInput[] = [];
@@ -123,10 +123,10 @@ export async function criarNegocio(dados: NovoNegocio, autor: Autor): Promise<{ 
   if (vs.length) ou.push({ whatsapp: { in: vs } });
   if (instagram) ou.push({ instagram });
   if (ou.length) {
-    const existe = await db.negocio.findFirst({ where: { OR: ou }, select: { id: true, nome: true } });
+    const existe = await c.negocio.findFirst({ where: { OR: ou }, select: { id: true, nome: true } });
     if (existe) return { negocio: existe, novo: false };
   }
-  const n = await db.negocio.create({
+  const n = await c.negocio.create({
     data: {
       nome: dados.nome.trim().slice(0, 200),
       whatsapp,
@@ -151,7 +151,7 @@ export async function criarNegocio(dados: NovoNegocio, autor: Autor): Promise<{ 
     },
     select: { id: true, nome: true },
   });
-  await registrarEvento({ negocioId: n.id, ...autor, tipo: "NEGOCIO_CRIADO", texto: `Entrou na esteira${dados.cidade ? ` (${dados.cidade})` : ""}` });
+  await registrarEvento({ negocioId: n.id, ...autor, tipo: "NEGOCIO_CRIADO", texto: `Entrou na esteira${dados.cidade ? ` (${dados.cidade})` : ""}` }, c);
   return { negocio: n, novo: true };
 }
 

@@ -13,7 +13,7 @@ async function handlePOST(req: Request, ctx: RouteContext<"/api/interno/captura/
   try {
     const body = z.record(z.string(), z.unknown()).parse(await req.json());
     const result = await atualizarProgresso(id, body);
-    return loggedJson({ ok: result.count === 1 });
+    return loggedJson({ ok: result.count === 1 }, { status: result.count === 1 ? 200 : 409 });
   } catch {
     return loggedJson({ ok: false }, { status: 400 });
   }
