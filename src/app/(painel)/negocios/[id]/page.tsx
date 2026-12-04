@@ -21,6 +21,7 @@ import { AGENTES, brl, ETAPAS, MOTIVOS, NOME_ETAPA, NOME_MOTIVO, ordemEtapa, typ
 import { marcacoes, VARIAVEIS } from "@/lib/modelos";
 import { linkGoogleMaps } from "@/lib/maps";
 import { numeroLegivel } from "@/lib/telefone";
+import { diagnosticoSite } from "@/lib/diagnostico-site";
 
 export const metadata = { title: "Negócio" };
 
@@ -47,6 +48,8 @@ export default async function Negocio({ params }: { params: Promise<{ id: string
   const etapaIdx = ordemEtapa(n.etapa);
   let checklistSite: { tem?: string[]; falta?: string[] } | null = null;
   try { checklistSite = n.siteChecklist ? JSON.parse(n.siteChecklist) as { tem?: string[]; falta?: string[] } : null; } catch { /* ficha antiga sem checklist legível */ }
+
+  const diagnostico = diagnosticoSite(n);
 
   return (
     <>
@@ -309,14 +312,14 @@ export default async function Negocio({ params }: { params: Promise<{ id: string
                 </li>
               )}
             </ul>
-            {(n.siteStatus || n.score !== null) && <div className="mt-4 rounded-xl border border-linha bg-fundo p-3.5">
+            {(diagnostico.status || n.score !== null) && <div className="mt-4 rounded-xl border border-linha bg-fundo p-3.5">
               <div className="flex flex-wrap items-center justify-between gap-2 text-[13px]">
                 <span className="font-semibold">Qualidade do site</span>
-                {n.score !== null && <span className="selo">Score LeadTrack {n.score}/100</span>}
+                {n.score !== null && !diagnostico.suprimirScore && <span className="selo">Prioridade LeadTrack {n.score}/100</span>}
               </div>
-              {n.siteStatus && <p className="mt-1 text-[13px] text-tinta-2">{n.siteStatus === "sem_site" ? "Sem site" : n.siteStatus === "site_ruim" ? "Site com problemas" : "Site avaliado"}</p>}
-              {n.siteProblemas && <p className="mt-1 text-[12px] text-tinta-3">{n.siteProblemas}</p>}
-              {checklistSite?.falta?.length ? <p className="mt-2 text-[12px] text-tinta-3">Itens ausentes: {checklistSite.falta.join(", ")}</p> : null}
+              {diagnostico.status && <p className="mt-1 text-[13px] text-tinta-2">{diagnostico.status === "sem_site" ? "Sem site próprio identificado" : diagnostico.status === "inconclusivo" ? "Análise inconclusiva" : diagnostico.status === "site_ruim" ? "Site com problemas" : "Site avaliado"}</p>}
+              {diagnostico.problemas && <p className="mt-1 text-[12px] text-tinta-3">{diagnostico.problemas}</p>}
+              {!diagnostico.suprimirChecklist && checklistSite?.falta?.length ? <p className="mt-2 text-[12px] text-tinta-3">Itens ausentes: {checklistSite.falta.join(", ")}</p> : null}
             </div>}
             {n.observacoes && <p className="mt-4 rounded-xl bg-rebaixo/60 px-3.5 py-3 text-[14px] text-tinta-2">{n.observacoes}</p>}
           </section>

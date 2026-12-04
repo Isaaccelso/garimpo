@@ -200,7 +200,7 @@ export async function concluirCaptura(id: string, dados: Record<string, unknown>
     }, autor);
     if (negocio.novo) {
       importados += 1;
-      await registrarEvento({ negocioId: negocio.negocio.id, ...autor, tipo: "BUSCA", texto: lead.origem === "instagram" ? `Lead capturado dos comentários do Instagram${lead.instagram ? ` (${lead.instagram})` : ""}.` : `Lead qualificado pelo LeadTrack: ${lead.siteStatus === "sem_site" ? "sem site" : "site com problemas"}.` });
+      await registrarEvento({ negocioId: negocio.negocio.id, ...autor, tipo: "BUSCA", texto: lead.origem === "instagram" ? `Lead capturado dos comentários do Instagram${lead.instagram ? ` (${lead.instagram})` : ""}.` : `Lead qualificado pelo LeadTrack: ${lead.siteStatus === "sem_site" ? "sem site próprio identificado" : lead.siteStatus === "inconclusivo" ? "análise do site inconclusiva" : "site com problemas"}.` });
     } else if (lead.origem !== "instagram") {
       const siteAnterior = lead.site ? await db.negocio.findUnique({
         where: { id: negocio.negocio.id }, select: { site: true },
@@ -219,9 +219,9 @@ export async function concluirCaptura(id: string, dados: Record<string, unknown>
         avaliacoes: lead.avaliacoes ?? undefined,
         linkMaps: lead.linkMaps || undefined,
         siteStatus: lead.siteStatus ?? undefined,
-        siteProblemas: lead.siteProblemas ?? undefined,
-        siteChecklist: lead.siteChecklist ? JSON.stringify(lead.siteChecklist) : undefined,
-        score: lead.score ?? undefined,
+        siteProblemas: lead.siteProblemas === undefined ? undefined : lead.siteProblemas,
+        siteChecklist: lead.siteChecklist === undefined ? undefined : lead.siteChecklist === null ? null : JSON.stringify(lead.siteChecklist),
+        score: lead.score === undefined ? undefined : lead.score,
       } });
     }
     saida.push({ ...lead, negocioId: negocio.negocio.id, novo: negocio.novo });

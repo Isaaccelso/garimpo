@@ -273,11 +273,11 @@ def capturar_maps(job: dict, config: dict) -> tuple[list[dict], dict]:
         counts = processar.processar(raw_file, queries_file, callback_progresso=site_progress, cidade_padrao=city)
         connection = __import__("sqlite3").connect(db_file)
         connection.row_factory = __import__("sqlite3").Row
-        leads = connection.execute("SELECT * FROM leads WHERE site_status IN ('sem_site', 'site_ruim')").fetchall()
+        leads = connection.execute("SELECT * FROM leads WHERE site_status IN ('sem_site', 'site_ruim', 'inconclusivo')").fetchall()
         connection.close()
 
-        score = lambda lead: round(max(0, min((lead["nota"] or 0) - 4, 1)) * 40 + min(lead["num_avaliacoes"] or 0, 100) * .3 + (30 if lead["site_status"] == "sem_site" else 22))
-        leads = sorted(leads, key=score, reverse=True)[:max(1, min(int(params.get("limite", 30)), 200))]
+        score = lambda lead: round(max(0, min((lead["nota"] or 0) - 4, 1)) * 40 + min(lead["num_avaliacoes"] or 0, 100) * .3 + (30 if lead["site_status"] == "sem_site" else 22 if lead["site_status"] == "site_ruim" else 0))
+        leads = sorted(leads, key=lambda lead: (lead["site_status"] != "inconclusivo", score(lead)), reverse=True)[:max(1, min(int(params.get("limite", 30)), 200))]
         maps_source = {str(row.get("place_id") or ""): row for row in rows}
         output = []
         for lead in leads:
@@ -293,7 +293,7 @@ def capturar_maps(job: dict, config: dict) -> tuple[list[dict], dict]:
                 "instagram": lead["instagram_url"], "nota": lead["nota"], "avaliacoes": lead["num_avaliacoes"],
                 "placeId": place_id, "linkMaps": link_google_maps(lead["nome"], lead["endereco"], lead["cidade"], place_id),
                 "siteStatus": lead["site_status"], "siteProblemas": lead["site_problemas"],
-                "siteChecklist": checklist, "score": score(lead), "origem": "leadtrack",
+                "siteChecklist": checklist, "score": None if lead["site_status"] == "inconclusivo" else score(lead), "origem": "leadtrack",
                 "query": lead["query_origem"],
             })
         qualified = counts["novos_sem_site"] + counts["novos_site_ruim"]

@@ -53,7 +53,7 @@ def dominio_e_proprio(url):
         return False
 
     try:
-        host = urlparse(url).netloc.lower()
+        host = (urlparse(url if "://" in url else "https://" + url).hostname or "").lower().rstrip(".")
     except ValueError:
         return False
 
@@ -193,6 +193,9 @@ def avaliar_site_completo(url):
     - URL sem esquema que só responde em HTTP puro vira "sem HTTPS", não "fora do ar".
     Checagens de segurança espelham o navegador: SSL validado, http:// = "não seguro",
     conteúdo misto em página https."""
+    if not dominio_e_proprio(url):
+        return "sem_site", ["Endereço em plataforma de terceiros; site próprio não identificado."], None
+
     import requests
     from requests.exceptions import RequestException, SSLError
 
@@ -200,7 +203,7 @@ def avaliar_site_completo(url):
         return requests.get(
             url_alvo,
             timeout=SITE_TIMEOUT_SEGUNDOS,
-            headers={"User-Agent": USER_AGENT_NAVEGADOR},
+            headers={"User-Agent": USER_AGENT_NAVEGADOR, "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8", "Accept-Language": "pt-BR,pt;q=0.9,en;q=0.7"},
             allow_redirects=True,
             verify=verify,
         )
@@ -251,10 +254,23 @@ def avaliar_site_completo(url):
             "domínio não encontrado (pode ter expirado)" if dominio_morto
             else "site fora do ar (não abre)"
         )
-        return "ruim", problemas + [motivo], None
+        return "inconclusivo", ["Não foi possível verificar a disponibilidade do site."], None
 
-    if resposta.status_code >= 400:
-        problemas.append(f"site responde com erro (HTTP {resposta.status_code})")
+    # Uma resposta de erro, bloqueio ou desafio não é o HTML do site.
+    if resposta.status_code in (401, 403, 406, 408, 425, 429) or resposta.status_code >= 500:
+        logger.info("site_check_inconclusive http_status=%s", resposta.status_code)
+        return "inconclusivo", [f"Não foi possível avaliar o site (HTTP {resposta.status_code})."], None
+    if not 200 <= resposta.status_code < 300:
+        return "inconclusivo", [f"Não foi possível avaliar o site (HTTP {resposta.status_code})."], None
+    if not dominio_e_proprio(resposta.url):
+        return "sem_site", ["Endereço em plataforma de terceiros; site próprio não identificado."], None
+    content_type = resposta.headers.get("Content-Type", "").lower()
+    if content_type and "html" not in content_type:
+        return "inconclusivo", ["Resposta sem conteúdo HTML avaliável."], None
+    html = (resposta.text or "")[:200_000]
+    html_min = html.lower()
+    if not html.strip() or any(marker in html_min for marker in ("cf-chl-", "challenge-platform", "verify you are human", "captcha-container")):
+        return "inconclusivo", ["Conteúdo indisponível ou protegido contra análise automatizada."], None
 
     # site que demora mas "funciona" também é lead: lentidão espanta visitante
     tempo_resposta = getattr(resposta, "elapsed", None)
@@ -263,7 +279,6 @@ def avaliar_site_completo(url):
             f"site muito lento para responder ({tempo_resposta.total_seconds():.0f}s)"
         )
 
-    html = (resposta.text or "")[:200_000]
     url_final = resposta.url.lower()
 
     if url_final.startswith("http://"):
@@ -839,7 +854,9 @@ def _verificar_candidata(indice, linha):
     nome_empresa = linha.get("title") or ""
     endereco = linha.get("address") or ""
 
-    site_url = (linha.get("website") or "").strip() or buscar_site_da_empresa(nome_empresa, endereco)
+    site_url = (linha.get("website") or "").strip()
+    if not site_url or not dominio_e_proprio(site_url):
+        site_url = buscar_site_da_empresa(nome_empresa, endereco) or site_url
 
     if site_url:
         situacao, problemas, checklist = avaliar_site_completo(site_url)
@@ -873,6 +890,7 @@ def processar(caminho_csv_bruto, caminho_queries=CAMINHO_QUERIES_PADRAO, callbac
     descartados_por_site_ok = 0
     novos_sem_site = 0
     novos_site_ruim = 0
+    novos_inconclusivos = 0
     erros_de_linha = 0
     total_no_csv = 0
     # contadores do funil: cada motivo de descarte é contado pra mensagem final
@@ -932,7 +950,7 @@ def processar(caminho_csv_bruto, caminho_queries=CAMINHO_QUERIES_PADRAO, callbac
                     descartados_por_site_ok += 1
                     continue  # site decente: não é lead pra venda de site
 
-                site_status = "sem_site" if verificacao["situacao"] == "sem_site" else "site_ruim"
+                site_status = {"sem_site": "sem_site", "inconclusivo": "inconclusivo", "ruim": "site_ruim"}[verificacao["situacao"]]
                 site_problemas = "; ".join(verificacao["problemas"]) or None
                 site_checklist = (
                     json.dumps(verificacao.get("checklist"), ensure_ascii=False)
@@ -1003,6 +1021,8 @@ def processar(caminho_csv_bruto, caminho_queries=CAMINHO_QUERIES_PADRAO, callbac
                 if not ja_existia:  # só é "novo" se realmente não existia antes
                     if site_status == "sem_site":
                         novos_sem_site += 1
+                    elif site_status == "inconclusivo":
+                        novos_inconclusivos += 1
                     else:
                         novos_site_ruim += 1
                     novos.append(
@@ -1013,7 +1033,7 @@ def processar(caminho_csv_bruto, caminho_queries=CAMINHO_QUERIES_PADRAO, callbac
                             "nota": nota,
                             "num_avaliacoes": num_avaliacoes,
                             "whatsapp": link_whatsapp,
-                            "situacao_site": "sem site" if site_status == "sem_site" else f"site ruim ({site_problemas})",
+                            "situacao_site": "sem site próprio identificado" if site_status == "sem_site" else "análise inconclusiva" if site_status == "inconclusivo" else f"site ruim ({site_problemas})",
                             "instagram": verificacao["instagram_url"] or "",
                         }
                     )
@@ -1050,6 +1070,7 @@ def processar(caminho_csv_bruto, caminho_queries=CAMINHO_QUERIES_PADRAO, callbac
         "novos": len(novos),
         "novos_sem_site": novos_sem_site,
         "novos_site_ruim": novos_site_ruim,
+        "novos_inconclusivos": novos_inconclusivos,
         "descartados_por_site_ok": descartados_por_site_ok,
         "descartados_nota_baixa": descartados_nota_baixa,
         "descartados_sem_telefone": descartados_sem_telefone,
