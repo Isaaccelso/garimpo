@@ -15,6 +15,7 @@ async function handlePOST(req: Request, ctx: RouteContext<"/api/interno/captura/
   try {
     const body = z.record(z.string(), z.unknown()).parse(await req.json());
     const result = await concluirCaptura(id, body);
+    if (!result.achou) return loggedJson({ ok: false }, { status: 409 });
     const negocioIds = result.resultados
       .map((resultado) => resultado.negocioId)
       .filter((negocioId): negocioId is string => typeof negocioId === "string");

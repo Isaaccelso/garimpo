@@ -66,6 +66,7 @@ model BuscaCaptura {
   descartados     Int      @default(0)
   tentativas      Int      @default(0)
   resultados      String   @default("[]")
+  checkpoints     String?  /// Estado privado das áreas de captura por mapa
   heartbeatEm     DateTime?
   iniciadoEm      DateTime?
   finalizadoEm    DateTime?

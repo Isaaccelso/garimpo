@@ -11,9 +11,9 @@ async function handlePOST(req: Request, ctx: RouteContext<"/api/interno/captura/
   if (!autorizadoCaptura(req)) return loggedJson({ ok: false }, { status: 401 });
   const { id } = await ctx.params;
   try {
-    const body = z.object({ mensagem: z.string().max(500) }).parse(await req.json());
-    const result = await falharCaptura(id, body.mensagem);
-    return loggedJson({ ok: result.count === 1 });
+    const body = z.object({ mensagem: z.string().max(500), tentativa: z.number().int().positive() }).parse(await req.json());
+    const result = await falharCaptura(id, body.mensagem, body.tentativa);
+    return loggedJson({ ok: result.count === 1 }, { status: result.count === 1 ? 200 : 409 });
   } catch {
     return loggedJson({ ok: false }, { status: 400 });
   }

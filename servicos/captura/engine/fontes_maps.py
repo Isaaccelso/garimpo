@@ -82,7 +82,9 @@ def _consultar_pagina(chave, corpo):
         timeout=TIMEOUT_SEGUNDOS,
     )
     if resposta.status_code != 200:
-        raise ErroPlacesApi(_traduzir_erro_http(resposta))
+        erro = ErroPlacesApi(_traduzir_erro_http(resposta))
+        erro.response = resposta
+        raise erro
     return resposta.json()
 
 

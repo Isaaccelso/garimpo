@@ -5,6 +5,7 @@ import { NextResponse } from "next/server";
 import { timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 
+import { esquemaCheckpoint, type Checkpoint } from "@/lib/captura-checkpoints";
 import { esquemaResultado, esquemaResultadoPersistido } from "@/lib/captura-resultados";
 
 import { db } from "@/lib/db";
@@ -19,12 +20,13 @@ export const esquemaNovaCaptura = z.discriminatedUnion("canal", [
 
 export type NovaCaptura = z.infer<typeof esquemaNovaCaptura>;
 
-export function resumirCaptura(captura: { id: string; canal: string; fonte: string | null; parametros: string; status: string; etapa: string | null; mensagem: string | null; progressoAtual: number; progressoTotal: number; capturados: number; qualificados: number; importados: number; descartados: number; resultados: string; criadoEm: Date; atualizadoEm: Date; iniciadoEm: Date | null; finalizadoEm: Date | null }) {
+export function resumirCaptura(captura: { id: string; canal: string; fonte: string | null; parametros: string; status: string; etapa: string | null; mensagem: string | null; progressoAtual: number; progressoTotal: number; capturados: number; qualificados: number; importados: number; descartados: number; resultados: string; checkpoints?: string | null; criadoEm: Date; atualizadoEm: Date; iniciadoEm: Date | null; finalizadoEm: Date | null }) {
   let parametros: Record<string, unknown> = {};
   let resultados: z.infer<typeof esquemaResultadoPersistido>[] = [];
   try { parametros = JSON.parse(captura.parametros); } catch { /* registro antigo */ }
   try { resultados = z.array(esquemaResultadoPersistido).parse(JSON.parse(captura.resultados)); } catch { /* registro antigo ou inválido */ }
-  return { ...captura, parametros, resultados, criadoEm: captura.criadoEm.toISOString(), atualizadoEm: captura.atualizadoEm.toISOString(), iniciadoEm: captura.iniciadoEm?.toISOString() ?? null, finalizadoEm: captura.finalizadoEm?.toISOString() ?? null };
+  const { checkpoints: _checkpoints, ...publica } = captura;
+  return { ...publica, parametros, resultados, criadoEm: captura.criadoEm.toISOString(), atualizadoEm: captura.atualizadoEm.toISOString(), iniciadoEm: captura.iniciadoEm?.toISOString() ?? null, finalizadoEm: captura.finalizadoEm?.toISOString() ?? null };
 }
 
 export async function criarCaptura(usuarioId: string, entrada: NovaCaptura) {
@@ -122,11 +124,11 @@ export async function reivindicarCaptura() {
   const agora = new Date();
   const limite = new Date(agora.getTime() - 30 * 60_000);
   await db.buscaCaptura.updateMany({
-    where: { status: "BUSCANDO", heartbeatEm: { lt: limite }, tentativas: { lt: 3 } },
+    where: { status: "BUSCANDO", heartbeatEm: { lt: limite }, OR: [{ tentativas: { lt: 3 } }, { checkpoints: { not: null }, tentativas: { lt: 6 } }] },
     data: { status: "FILA", etapa: "retomada", mensagem: "Retomada depois de uma interrupção do serviço.", heartbeatEm: null },
   });
   await db.buscaCaptura.updateMany({
-    where: { status: "BUSCANDO", heartbeatEm: { lt: limite }, tentativas: { gte: 3 } },
+    where: { status: "BUSCANDO", heartbeatEm: { lt: limite }, OR: [{ tentativas: { gte: 3 }, checkpoints: null }, { tentativas: { gte: 6 } }] },
     data: { status: "ERRO", etapa: "interrompida", mensagem: "O serviço foi interrompido três vezes. Confira a sessão ou a conexão e tente outra busca.", finalizadoEm: agora },
   });
   const captura = await db.buscaCaptura.findFirst({ where: { status: "FILA" }, orderBy: { criadoEm: "asc" } });
@@ -145,12 +147,34 @@ export async function reivindicarCaptura() {
     id: trabalho.id,
     canal: trabalho.canal,
     entrada,
+    tentativa: trabalho.tentativas,
+    checkpoints: trabalho.checkpoints ? JSON.parse(trabalho.checkpoints) : {},
     config: { fonte: trabalho.fonte ?? config.fonte ?? "scraper", placesApiKey: config.placesApiKey, proxies: config.proxies },
   };
 }
 
 export async function atualizarProgresso(id: string, dados: Record<string, unknown>) {
-  return db.buscaCaptura.updateMany({ where: { id, status: "BUSCANDO" }, data: {
+  const tentativa = z.number().int().positive().parse(dados.tentativa);
+  if (dados.checkpoint !== undefined) {
+    const cp = esquemaCheckpoint.parse(dados.checkpoint);
+    return db.$transaction(async (tx) => {
+      const atual = await tx.buscaCaptura.findFirst({ where: { id, status: "BUSCANDO", tentativas: tentativa } });
+      if (!atual) return { count: 0 };
+      const entrada = JSON.parse(atual.parametros);
+      if (atual.canal !== "MAPS" || entrada.modo !== "mapa" || !entrada.areas?.[cp.indice]) throw new Error("Área inválida");
+      if (cp.areaId !== "area-" + String(cp.indice)) throw new Error("Identidade inválida");
+      const checkpoints: Record<string, Checkpoint> = JSON.parse(atual.checkpoints ?? "{}");
+      const anterior = checkpoints[cp.areaId];
+      if (anterior && JSON.stringify(anterior) === JSON.stringify(cp)) return { count: 1 };
+      if (anterior?.estado === "concluida" || anterior?.estado === "falhou") throw new Error("Área finalizada");
+      const esperado = anterior?.tentativas ?? 0;
+      if (cp.estado === "executando" ? cp.tentativas !== esperado + 1 : cp.tentativas !== esperado || anterior?.estado !== "executando") throw new Error("Transição inválida");
+      if (cp.estado === "executando" && tentativa > 3) throw new Error("Captura em finalização");
+      checkpoints[cp.areaId] = cp;
+      return tx.buscaCaptura.updateMany({ where: { id, status: "BUSCANDO", tentativas: tentativa, checkpoints: atual.checkpoints }, data: { checkpoints: JSON.stringify(checkpoints), heartbeatEm: new Date() } });
+    });
+  }
+  return db.buscaCaptura.updateMany({ where: { id, status: "BUSCANDO", tentativas: tentativa }, data: {
     etapa: typeof dados.etapa === "string" ? dados.etapa.slice(0, 80) : undefined,
     mensagem: typeof dados.mensagem === "string" ? dados.mensagem.slice(0, 500) : undefined,
     progressoAtual: Number.isFinite(dados.progressoAtual) ? Math.max(0, Math.floor(Number(dados.progressoAtual))) : undefined,
@@ -162,8 +186,14 @@ export async function atualizarProgresso(id: string, dados: Record<string, unkno
 
 
 export async function concluirCaptura(id: string, dados: Record<string, unknown>) {
-  const captura = await db.buscaCaptura.findFirst({ where: { id, status: "BUSCANDO" } });
-  if (!captura) return { achou: false, importados: 0, resultados: [] };
+  const tentativa = z.number().int().positive().parse(dados.tentativa);
+  return db.$transaction(async (tx) => {
+  // A atualização adquire a posse da linha durante toda a importação.
+  const posse = await tx.buscaCaptura.updateMany({ where: { id, status: "BUSCANDO", tentativas: tentativa }, data: { heartbeatEm: new Date() } });
+  if (!posse.count) {
+    const anterior = await tx.buscaCaptura.findFirst({ where: { id, status: "CONCLUIDA", tentativas: tentativa } });
+    return { achou: !!anterior, importados: anterior?.importados ?? 0, resultados: [] as Record<string, unknown>[] };
+  }
   const entradas = z.array(esquemaResultado).max(500).parse(dados.resultados ?? []);
   const autor = { agente: "CAPTURA", agenteNome: "LeadTrack" };
   const saida: Record<string, unknown>[] = [];
@@ -197,15 +227,15 @@ export async function concluirCaptura(id: string, dados: Record<string, unknown>
       siteProblemas: lead.siteProblemas ?? null,
       siteChecklist: lead.siteChecklist ? JSON.stringify(lead.siteChecklist) : null,
       score: lead.score ?? null,
-    }, autor);
+    }, autor, tx);
     if (negocio.novo) {
       importados += 1;
-      await registrarEvento({ negocioId: negocio.negocio.id, ...autor, tipo: "BUSCA", texto: lead.origem === "instagram" ? `Lead capturado dos comentários do Instagram${lead.instagram ? ` (${lead.instagram})` : ""}.` : `Lead qualificado pelo LeadTrack: ${lead.siteStatus === "sem_site" ? "sem site próprio identificado" : lead.siteStatus === "inconclusivo" ? "análise do site inconclusiva" : "site com problemas"}.` });
+      await registrarEvento({ negocioId: negocio.negocio.id, ...autor, tipo: "BUSCA", texto: lead.origem === "instagram" ? `Lead capturado dos comentários do Instagram${lead.instagram ? ` (${lead.instagram})` : ""}.` : `Lead qualificado pelo LeadTrack: ${lead.siteStatus === "sem_site" ? "sem site próprio identificado" : lead.siteStatus === "inconclusivo" ? "análise do site inconclusiva" : "site com problemas"}.` }, tx);
     } else if (lead.origem !== "instagram") {
-      const siteAnterior = lead.site ? await db.negocio.findUnique({
+      const siteAnterior = lead.site ? await tx.negocio.findUnique({
         where: { id: negocio.negocio.id }, select: { site: true },
       }) : null;
-      await db.negocio.update({ where: { id: negocio.negocio.id }, data: {
+      await tx.negocio.update({ where: { id: negocio.negocio.id }, data: {
         nome: lead.nome,
         whatsapp: normalizarNumero(lead.whatsapp ?? lead.telefone ?? null) ?? undefined,
         telefone: lead.telefone || undefined,
@@ -228,19 +258,20 @@ export async function concluirCaptura(id: string, dados: Record<string, unknown>
   }
   const metrics = {
     capturados: Math.max(0, Math.floor(Number(dados.capturados) || 0)),
-    qualificados: Math.max(0, Math.floor(Number(dados.qualificados) || entradas.filter((lead) => lead.prioridade !== "descartado").length)),
+    qualificados: Math.max(0, Math.floor(dados.qualificados === undefined ? entradas.filter((lead) => lead.prioridade !== "descartado").length : Number(dados.qualificados) || 0)),
     importados,
     descartados: Math.max(0, Math.floor(Number(dados.descartados) || 0)),
   };
   const aviso = typeof dados.aviso === "string" && dados.aviso ? dados.aviso.slice(0, 450) : null;
   const mensagem = `${importados} lead(s) novo(s) na esteira. ${metrics.capturados} registro(s) capturado(s); ${metrics.qualificados} passaram pela qualificação.${aviso ? ` ${aviso}` : ""}`;
-  await db.buscaCaptura.update({ where: { id }, data: { status: "CONCLUIDA", etapa: "concluida", mensagem, ...metrics, resultados: JSON.stringify(saida), heartbeatEm: new Date(), finalizadoEm: new Date() } });
+  await tx.buscaCaptura.update({ where: { id }, data: { status: "CONCLUIDA", etapa: "concluida", mensagem: mensagem.slice(0, 500), ...metrics, resultados: JSON.stringify(saida), heartbeatEm: new Date(), finalizadoEm: new Date() } });
   enrich({ capture_id: logId(id), capture_status: 'CONCLUIDA', ...metrics });
   return { achou: true, importados, resultados: saida };
+  }, { timeout: 240_000, isolationLevel: "Serializable" });
 }
 
-export async function falharCaptura(id: string, mensagem: string) {
+export async function falharCaptura(id: string, mensagem: string, tentativa: number) {
   enrich({ capture_id: logId(id), capture_status: 'ERRO' });
   failure('capture.job', mensagem, 'capture_failed');
-  return db.buscaCaptura.updateMany({ where: { id, status: "BUSCANDO" }, data: { status: "ERRO", etapa: "erro", mensagem: mensagem.slice(0, 500), finalizadoEm: new Date(), heartbeatEm: new Date() } });
+  return db.buscaCaptura.updateMany({ where: { id, status: "BUSCANDO", tentativas: tentativa }, data: { status: "ERRO", etapa: "erro", mensagem: mensagem.slice(0, 500), finalizadoEm: new Date(), heartbeatEm: new Date() } });
 }
