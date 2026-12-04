@@ -5,6 +5,8 @@ import { NextResponse } from "next/server";
 import { timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 
+import { esquemaResultado, esquemaResultadoPersistido } from "@/lib/captura-resultados";
+
 import { db } from "@/lib/db";
 import { ativo } from "@/lib/config";
 import { criarNegocio, registrarEvento } from "@/lib/negocios";
@@ -19,9 +21,9 @@ export type NovaCaptura = z.infer<typeof esquemaNovaCaptura>;
 
 export function resumirCaptura(captura: { id: string; canal: string; fonte: string | null; parametros: string; status: string; etapa: string | null; mensagem: string | null; progressoAtual: number; progressoTotal: number; capturados: number; qualificados: number; importados: number; descartados: number; resultados: string; criadoEm: Date; atualizadoEm: Date; iniciadoEm: Date | null; finalizadoEm: Date | null }) {
   let parametros: Record<string, unknown> = {};
-  let resultados: z.infer<typeof esquemaResultado>[] = [];
+  let resultados: z.infer<typeof esquemaResultadoPersistido>[] = [];
   try { parametros = JSON.parse(captura.parametros); } catch { /* registro antigo */ }
-  try { resultados = z.array(esquemaResultado).parse(JSON.parse(captura.resultados)); } catch { /* registro antigo ou inválido */ }
+  try { resultados = z.array(esquemaResultadoPersistido).parse(JSON.parse(captura.resultados)); } catch { /* registro antigo ou inválido */ }
   return { ...captura, parametros, resultados, criadoEm: captura.criadoEm.toISOString(), atualizadoEm: captura.atualizadoEm.toISOString(), iniciadoEm: captura.iniciadoEm?.toISOString() ?? null, finalizadoEm: captura.finalizadoEm?.toISOString() ?? null };
 }
 
@@ -39,16 +41,33 @@ export async function criarCaptura(usuarioId: string, entrada: NovaCaptura) {
 }
 
 type CapturaResumida = ReturnType<typeof resumirCaptura>;
+// Só recupera vínculos antigos quando um identificador exato encontra um único negócio.
+async function resolverVinculos(captura: CapturaResumida) {
+  const ids = captura.resultados.flatMap((r) => r.negocioId ? [r.negocioId] : []);
+  const places = captura.resultados.flatMap((r) => !r.negocioId && r.placeId ? [r.placeId] : []);
+  const instagrams = captura.resultados.flatMap((r) => !r.negocioId && r.instagram ? [r.instagram] : []);
+  if (!ids.length && !places.length && !instagrams.length) return captura;
+  const negocios = await db.negocio.findMany({
+    where: { OR: [{ id: { in: ids } }, { placeId: { in: places } }, { instagram: { in: instagrams } }] },
+    select: { id: true, placeId: true, instagram: true },
+  });
+  return { ...captura, resultados: captura.resultados.map((lead) => {
+    const candidatos = negocios.filter((n) => lead.negocioId ? n.id === lead.negocioId :
+      lead.placeId ? n.placeId === lead.placeId : !!lead.instagram && n.instagram === lead.instagram);
+    return { ...lead, negocioId: candidatos.length === 1 ? candidatos[0].id : undefined };
+  }) };
+}
+
 export function buscarCapturas(usuarioId: string, id: string): Promise<CapturaResumida | null>;
 export function buscarCapturas(usuarioId: string): Promise<CapturaResumida[]>;
 export function buscarCapturas(usuarioId: string, id?: string): Promise<CapturaResumida | CapturaResumida[] | null>;
 export async function buscarCapturas(usuarioId: string, id?: string) {
   if (id) {
     const captura = await db.buscaCaptura.findFirst({ where: { id, usuarioId } });
-    return captura ? resumirCaptura(captura) : null;
+    return captura ? resolverVinculos(resumirCaptura(captura)) : null;
   }
   const lista = await db.buscaCaptura.findMany({ where: { usuarioId }, orderBy: { criadoEm: "desc" }, take: 20 });
-  return lista.map(resumirCaptura);
+  return Promise.all(lista.map((captura) => resolverVinculos(resumirCaptura(captura))));
 }
 
 export async function excluirCaptura(usuarioId: string, id: string) {
@@ -141,15 +160,6 @@ export async function atualizarProgresso(id: string, dados: Record<string, unkno
   } });
 }
 
-const esquemaResultado = z.object({
-  nome: z.string().trim().min(1).max(200), telefone: z.string().max(80).nullable().optional(), whatsapp: z.string().max(80).nullable().optional(),
-  cidade: z.string().max(120).nullable().optional(), categoria: z.string().max(120).nullable().optional(), endereco: z.string().max(300).nullable().optional(),
-  site: z.string().max(500).nullable().optional(), instagram: z.string().max(300).nullable().optional(), nota: z.number().nullable().optional(), avaliacoes: z.number().int().nullable().optional(),
-  placeId: z.string().max(250).nullable().optional(), linkMaps: z.string().max(2048).nullable().optional(), siteStatus: z.string().max(30).nullable().optional(),
-  siteProblemas: z.string().max(2000).nullable().optional(), siteChecklist: z.unknown().nullable().optional(), score: z.number().int().nullable().optional(),
-  origem: z.string().max(30).optional(), prioridade: z.string().max(20).nullable().optional(), justificativa: z.string().max(1000).nullable().optional(),
-  sugestaoDm: z.string().max(2000).nullable().optional(), seguidores: z.number().int().nullable().optional(), biografia: z.string().max(2000).nullable().optional(), comentarios: z.array(z.string().max(2000)).max(100).optional(),
-});
 
 export async function concluirCaptura(id: string, dados: Record<string, unknown>) {
   const captura = await db.buscaCaptura.findFirst({ where: { id, status: "BUSCANDO" } });

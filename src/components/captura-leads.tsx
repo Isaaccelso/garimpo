@@ -39,11 +39,11 @@ function rotuloCaptura(captura: Captura) {
 
 function CartaoLead({ lead, canal, indice, selecionado, aoSelecionar }: { lead: ResultadoCaptura; canal: Captura["canal"]; indice?: number; selecionado?: boolean; aoSelecionar?: (indice: number, selecionado: boolean) => void }) {
   return (
-    <li className="caixa caixa-viva flex min-w-0 flex-col p-4 sm:p-5">
-      {aoSelecionar && indice != null && <label className="mb-3 flex w-fit cursor-pointer items-center gap-2 text-[12px] text-tinta-3"><input type="checkbox" checked={!!selecionado} onChange={(e) => aoSelecionar(indice, e.target.checked)} aria-label={`Selecionar ${lead.nome}`} className="h-4 w-4 accent-[var(--acao)]" />Selecionar lead</label>}
+    <li className="caixa caixa-viva relative isolate flex min-w-0 flex-col p-4 focus-within:ring-2 focus-within:ring-acao sm:p-5">
+      {aoSelecionar && indice != null && <label className="relative z-10 mb-3 flex w-fit cursor-pointer items-center gap-2 text-[12px] text-tinta-3"><input type="checkbox" checked={!!selecionado} onChange={(e) => aoSelecionar(indice, e.target.checked)} aria-label={`Selecionar ${lead.nome}`} className="h-4 w-4 accent-[var(--acao)]" />Selecionar lead</label>}
       <div className="flex items-start justify-between gap-3">
         <div className="min-w-0">
-          <p className="display text-[17px] leading-snug">{lead.nome}</p>
+          <p className="display text-[17px] leading-snug">{lead.negocioId ? <Link href={`/negocios/${encodeURIComponent(lead.negocioId)}`} className="hover:text-acao focus-visible:outline-none after:absolute after:inset-0 after:z-0 after:rounded-xl" aria-label={`Abrir ficha de ${lead.nome}`}>{lead.nome}</Link> : lead.nome}</p>
           <p className="mt-1 truncate text-[13px] text-tinta-3">{lead.categoria || lead.cidade || "Lead capturado"}</p>
         </div>
         {lead.nota != null && <span className="num inline-flex shrink-0 items-center gap-1 rounded-full bg-rebaixo px-2 py-1 text-[13px]"><Star className="h-3.5 w-3.5 fill-current text-alerta" />{lead.nota.toLocaleString("pt-BR")}</span>}
@@ -59,10 +59,11 @@ function CartaoLead({ lead, canal, indice, selecionado, aoSelecionar }: { lead: 
       {lead.justificativa && <p className="mt-3 line-clamp-3 text-[13px] text-tinta-2">{lead.justificativa}</p>}
       {canal === "INSTAGRAM" && lead.biografia && <p className="mt-3 line-clamp-3 text-[12px] text-tinta-3">{lead.biografia}{lead.seguidores != null ? ` · ${lead.seguidores.toLocaleString("pt-BR")} seguidores` : ""}</p>}
       {canal === "INSTAGRAM" && lead.sugestaoDm && <div className="mt-3 rounded-lg bg-acao-suave p-3"><p className="text-[11px] font-semibold uppercase tracking-wide text-acao">Sugestão de primeira DM</p><p className="mt-1 text-[13px] text-tinta-2">{lead.sugestaoDm}</p></div>}
+      {!lead.negocioId && <p className="mt-3 text-[12px] text-tinta-3">Negócio sem vínculo ou removido da esteira.</p>}
       <div className="mt-auto flex flex-wrap gap-2 pt-4">
-        {lead.negocioId && <Link className="btn btn-linha btn-sm" href={`/negocios/${lead.negocioId}`}><Check className="h-3.5 w-3.5 text-ok" /> Abrir na esteira</Link>}
-        {lead.instagram && <a className="btn btn-linha btn-sm" href={lead.instagram} target="_blank" rel="noreferrer"><AtSign className="h-3.5 w-3.5" /> Instagram</a>}
-        {lead.site && <a className="btn btn-linha btn-sm" href={lead.site} target="_blank" rel="noreferrer">Site</a>}
+        {lead.negocioId && <Link className="btn btn-linha btn-sm relative z-10" href={`/negocios/${encodeURIComponent(lead.negocioId)}`}><Check className="h-3.5 w-3.5 text-ok" /> Abrir na esteira</Link>}
+        {lead.instagram && <a className="btn btn-linha btn-sm relative z-10" href={lead.instagram} target="_blank" rel="noreferrer"><AtSign className="h-3.5 w-3.5" /> Instagram</a>}
+        {lead.site && <a className="btn btn-linha btn-sm relative z-10" href={lead.site} target="_blank" rel="noreferrer">Site</a>}
       </div>
     </li>
   );
