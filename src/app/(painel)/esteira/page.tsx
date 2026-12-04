@@ -11,6 +11,7 @@ import { Cabecalho, Campo, quando, Vazio } from "@/components/ui";
 import { db } from "@/lib/db";
 import { brl, NOME_MOTIVO, type Motivo } from "@/lib/etapas";
 import { preencherRdapNegocios } from "@/lib/rdap";
+import { deveConsultarRdap } from "@/lib/rdap-core";
 
 export const metadata = { title: "Esteira" };
 
@@ -28,6 +29,7 @@ export default async function Esteira({ searchParams }: { searchParams: Promise<
       rdapNomeResponsavel: true,
       rdapEmailResponsavel: true,
       rdapConsultadoEm: true,
+      rdapStatus: true,
       etapa: true,
       etapaEm: true,
       criadoEm: true,
@@ -39,9 +41,8 @@ export default async function Esteira({ searchParams }: { searchParams: Promise<
       eventos: { orderBy: { criadoEm: "desc" }, take: 1, where: { tipo: { in: ["MENSAGEM_ENVIADA", "RESPOSTA_RECEBIDA", "NOTA"] } }, select: { texto: true } },
     },
   });
-  const limiteNovaConsulta = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
   const pendentesRdap = negocios
-    .filter((n) => n.site && (!n.rdapConsultadoEm || n.rdapConsultadoEm <= limiteNovaConsulta))
+    .filter((n) => deveConsultarRdap(n))
     .slice(0, 16)
     .map((n) => n.id);
   if (pendentesRdap.length) after(() => preencherRdapNegocios(pendentesRdap));

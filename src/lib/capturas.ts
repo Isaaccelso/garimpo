@@ -202,6 +202,9 @@ export async function concluirCaptura(id: string, dados: Record<string, unknown>
       importados += 1;
       await registrarEvento({ negocioId: negocio.negocio.id, ...autor, tipo: "BUSCA", texto: lead.origem === "instagram" ? `Lead capturado dos comentários do Instagram${lead.instagram ? ` (${lead.instagram})` : ""}.` : `Lead qualificado pelo LeadTrack: ${lead.siteStatus === "sem_site" ? "sem site" : "site com problemas"}.` });
     } else if (lead.origem !== "instagram") {
+      const siteAnterior = lead.site ? await db.negocio.findUnique({
+        where: { id: negocio.negocio.id }, select: { site: true },
+      }) : null;
       await db.negocio.update({ where: { id: negocio.negocio.id }, data: {
         nome: lead.nome,
         whatsapp: normalizarNumero(lead.whatsapp ?? lead.telefone ?? null) ?? undefined,
@@ -210,7 +213,7 @@ export async function concluirCaptura(id: string, dados: Record<string, unknown>
         categoria: lead.categoria || undefined,
         endereco: lead.endereco || undefined,
         site: lead.site || undefined,
-        ...(lead.site ? { rdapNomeResponsavel: null, rdapEmailResponsavel: null, rdapConsultadoEm: null } : {}),
+        ...(lead.site && lead.site !== siteAnterior?.site ? { rdapNomeResponsavel: null, rdapEmailResponsavel: null, rdapConsultadoEm: null, rdapStatus: null } : {}),
         instagram: lead.instagram || undefined,
         nota: lead.nota ?? undefined,
         avaliacoes: lead.avaliacoes ?? undefined,

@@ -67,7 +67,7 @@ export async function editarNegocio(id: string, _: Resultado, f: FormData): Prom
       categoria: r.data.categoria || null,
       endereco: r.data.endereco || null,
       site: siteNovo,
-      ...(siteMudou ? { rdapNomeResponsavel: null, rdapEmailResponsavel: null, rdapConsultadoEm: null } : {}),
+      ...(siteMudou ? { rdapNomeResponsavel: null, rdapEmailResponsavel: null, rdapConsultadoEm: null, rdapStatus: null } : {}),
       instagram: r.data.instagram || null,
       observacoes: r.data.observacoes || null,
     },
