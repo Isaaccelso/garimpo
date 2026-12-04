@@ -18,6 +18,7 @@
     "senha": "node scripts/senha.mjs",
     "typecheck": "next typegen && tsc --noEmit",
     "postinstall": "node scripts/db.mjs --gerar || true",
+    "test:captura": "node --test scripts/captura-resultados.test.mjs",
     "test:logging": "node --experimental-strip-types --test scripts/observability.test.mjs"
   },
   "dependencies": {
