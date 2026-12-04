@@ -19,7 +19,8 @@
     "typecheck": "next typegen && tsc --noEmit",
     "postinstall": "node scripts/db.mjs --gerar || true",
     "test:captura": "node --test scripts/captura-resultados.test.mjs",
-    "test:logging": "node --experimental-strip-types --test scripts/observability.test.mjs"
+    "test:logging": "node --experimental-strip-types --test scripts/observability.test.mjs",
+    "test:rdap": "node --experimental-strip-types --test scripts/rdap.test.mjs"
   },
   "dependencies": {
     "@fontsource-variable/bricolage-grotesque": "^5.3.0",

@@ -15,5 +15,6 @@ jobs:
       - run: npm ci
       - run: npm run test:logging
       - run: npm run test:captura
+      - run: npm run test:rdap
       - run: npm run typecheck
       - run: python -m compileall -q servicos/captura

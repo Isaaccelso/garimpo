@@ -108,6 +108,7 @@ model Negocio {
   rdapNomeResponsavel String?
   rdapEmailResponsavel String?
   rdapConsultadoEm    DateTime?
+  rdapStatus          String?
   instagram          String?
   nota               Float?
   avaliacoes         Int?

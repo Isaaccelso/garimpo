@@ -31,7 +31,7 @@ export const PATCH = rota<{ id: string }>(async (req, _, { id }) => {
   const dados: Record<string, unknown> = { ...d };
   const siteAntes = d.site !== undefined ? await db.negocio.findUnique({ where: { id }, select: { site: true } }) : null;
   const siteMudou = d.site !== undefined && siteAntes?.site !== (d.site || null);
-  if (siteMudou) Object.assign(dados, { rdapNomeResponsavel: null, rdapEmailResponsavel: null, rdapConsultadoEm: null });
+  if (siteMudou) Object.assign(dados, { rdapNomeResponsavel: null, rdapEmailResponsavel: null, rdapConsultadoEm: null, rdapStatus: null });
   if (d.whatsapp !== undefined) {
     const w = d.whatsapp ? normalizarNumero(d.whatsapp) : null;
     if (d.whatsapp && !w) throw new ErroApi(400, "whatsapp_invalido", "WhatsApp inválido.");

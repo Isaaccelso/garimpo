@@ -2,6 +2,10 @@ import { CampoCidade } from "@/components/campo-cidade";
 import { AtSign, Cloud, ExternalLink, Globe, MapPin, Phone, Star } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { after } from "next/server";
+import { preencherRdapNegocios } from "@/lib/rdap";
+import { candidatosDominioBr, deveConsultarRdap } from "@/lib/rdap-core";
+import { AtualizarRdap } from "@/components/atualizar-rdap";
 
 import { anotar, apagarNegocio, apagarNota, editarNota, criarPrevia, editarNegocio, mudarEtapa, novaCobranca, publicarPreviaNoPages, statusPrevia } from "@/acoes/operacao";
 import { Confirmar, Copiar, Enviar, Form } from "@/components/cliente";
@@ -31,6 +35,9 @@ export default async function Negocio({ params }: { params: Promise<{ id: string
     },
   });
   if (!n) notFound();
+  const rdapSuportado = !!n.site && candidatosDominioBr(n.site).length > 0;
+  const rdapPendente = rdapSuportado && deveConsultarRdap(n);
+  if (rdapPendente) after(() => preencherRdapNegocios([n.id]));
   const [modelos, base, checkout, pages] = await Promise.all([db.modelo.findMany({ where: { ativo: true }, orderBy: { atualizadoEm: "desc" }, select: { id: true, nome: true, html: true } }), enderecoPublico(), ativo("checkout"), configPages()]);
   const pagesLigado = !!pages;
   const padrao = new Set<string>(VARIAVEIS.map((v) => v.id));
@@ -313,6 +320,21 @@ export default async function Negocio({ params }: { params: Promise<{ id: string
             </div>}
             {n.observacoes && <p className="mt-4 rounded-xl bg-rebaixo/60 px-3.5 py-3 text-[14px] text-tinta-2">{n.observacoes}</p>}
           </section>
+
+          {rdapSuportado && (
+            <section className="caixa p-5">
+              <h2 className="mb-3 text-[17px]">Registro do domínio</h2>
+              <AtualizarRdap pendente={rdapPendente || n.rdapStatus === "consultando"} />
+              {(n.rdapNomeResponsavel || n.rdapEmailResponsavel) ? (
+                <dl className="grid gap-2.5 text-[14px]">
+                  <div><dt className="text-[12px] text-tinta-3">Responsável pelo domínio</dt><dd className="break-words">{n.rdapNomeResponsavel ?? "Não informado"}</dd></div>
+                  <div><dt className="text-[12px] text-tinta-3">E-mail registrado</dt><dd className="break-all">{n.rdapEmailResponsavel ? <a className="link" href={`mailto:${n.rdapEmailResponsavel}`}>{n.rdapEmailResponsavel}</a> : "Não informado"}</dd></div>
+                </dl>
+              ) : (
+                <p className="text-[14px] text-tinta-3">{rdapPendente || n.rdapStatus === "consultando" ? "Consultando registro…" : n.rdapStatus === "erro" || n.rdapStatus === "limite" ? "Consulta indisponível. Nova tentativa programada ao acessar." : "Contato não disponível no registro."}</p>
+              )}
+            </section>
+          )}
 
           {n.cobrancas.length > 0 && (
             <section className="caixa overflow-hidden">
