@@ -183,42 +183,35 @@ def montar_checklist_site(html, url_final):
 
 def avaliar_site_completo(url):
     """Avalia a qualidade de um site existente. Retorna (situacao, problemas, checklist):
-    situacao 'ok' (site decente - não é lead pra venda de site) ou 'ruim'; checklist
-    é o raio-X {tem: [...], falta: [...]} (None quando o site nem abre).
-
-    Checagem de disponibilidade inteligente:
-    - falha de DNS = "domínio não encontrado (pode ter expirado)" - definitiva, sem retry;
-    - falha de conexão/timeout ganha UMA nova tentativa antes de declarar fora do ar
-      (evita falso 'fora do ar' por instabilidade momentânea de rede);
-    - URL sem esquema que só responde em HTTP puro vira "sem HTTPS", não "fora do ar".
-    Checagens de segurança espelham o navegador: SSL validado, http:// = "não seguro",
-    conteúdo misto em página https."""
+    Estados: ok, ruim, sem_site ou inconclusivo. Checklist somente de HTML
+    acessível. Falhas de TLS, DNS, rede e respostas de erro não demonstram
+    defeitos do site. Nunca desativa validação de certificados."""
     if not dominio_e_proprio(url):
         return "sem_site", ["Endereço em plataforma de terceiros; site próprio não identificado."], None
 
     import requests
     from requests.exceptions import RequestException, SSLError
 
-    def requisitar(url_alvo, verify=True):
+    def requisitar(url_alvo):
         return requests.get(
             url_alvo,
             timeout=SITE_TIMEOUT_SEGUNDOS,
             headers={"User-Agent": USER_AGENT_NAVEGADOR, "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8", "Accept-Language": "pt-BR,pt;q=0.9,en;q=0.7"},
             allow_redirects=True,
-            verify=verify,
+            verify=True,
         )
 
-    def requisitar_com_retentativa(url_alvo, verify=True):
+    def requisitar_com_retentativa(url_alvo):
         """Uma nova tentativa em falha transitória; DNS morto falha na hora."""
         try:
-            return requisitar(url_alvo, verify)
+            return requisitar(url_alvo)
         except SSLError:
             raise
         except RequestException as erro:
             if _e_falha_de_dns(erro):
                 raise
             time.sleep(1)
-            return requisitar(url_alvo, verify)
+            return requisitar(url_alvo)
 
     problemas = []
     dominio_morto = False
@@ -229,13 +222,10 @@ def avaliar_site_completo(url):
     try:
         resposta = requisitar_com_retentativa(url_completa)
     except SSLError:
-        problemas.append("certificado de segurança (SSL) inválido ou vencido")
-        try:
-            import urllib3
-            urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
-            resposta = requisitar(url_completa, verify=False)
-        except RequestException:
-            resposta = None
+        # A falha pode estar na cadeia de confiança do container, no proxy ou
+        # no handshake. Não inferir certificado vencido, nem baixar HTML sem TLS.
+        logger.warning("site_check_inconclusive reason=tls_verification_failed")
+        return "inconclusivo", ["Não foi possível validar a conexão HTTPS no ambiente de análise."], None
     except RequestException as erro:
         dominio_morto = _e_falha_de_dns(erro)
         resposta = None
@@ -246,14 +236,14 @@ def avaliar_site_completo(url):
         # correto é "sem HTTPS" (detectado abaixo pela URL final)
         try:
             resposta = requisitar(f"http://{url}")
+        except SSLError:
+            logger.warning("site_check_inconclusive reason=tls_verification_failed")
+            return "inconclusivo", ["Não foi possível validar a conexão HTTPS no ambiente de análise."], None
         except RequestException:
             resposta = None
 
     if resposta is None:
-        motivo = (
-            "domínio não encontrado (pode ter expirado)" if dominio_morto
-            else "site fora do ar (não abre)"
-        )
+        logger.info("site_check_inconclusive reason=%s", "dns" if dominio_morto else "network")
         return "inconclusivo", ["Não foi possível verificar a disponibilidade do site."], None
 
     # Uma resposta de erro, bloqueio ou desafio não é o HTML do site.
@@ -295,11 +285,8 @@ def avaliar_site_completo(url):
     if construtor:
         problemas.append(f"feito em construtor pronto ({construtor})")
 
-    checklist, ano_copyright = montar_checklist_site(html, url_final)
-
-    ano_atual = date.today().year
-    if ano_copyright and ano_copyright <= ano_atual - 2:
-        problemas.append(f"sem sinal de atualização desde {ano_copyright}")
+    # Copyright no rodapé não é evidência de última atualização.
+    checklist, _ = montar_checklist_site(html, url_final)
 
     return ("ruim", problemas, checklist) if problemas else ("ok", [], checklist)
 

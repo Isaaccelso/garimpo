@@ -50,3 +50,20 @@ class SiteDiagnosticTest(unittest.TestCase):
             status, _, checklist = avaliar_site_completo("https://empresa.com.br")
             self.assertEqual(status, "ok")
             self.assertIsNotNone(checklist)
+
+    def test_ssl_failure_is_inconclusive_and_never_disables_verification(self):
+        with patch("requests.get", side_effect=requests.exceptions.SSLError("certificate verify failed")) as get:
+            status, problems, checklist = avaliar_site_completo("https://empresa.com.br")
+            self.assertEqual(status, "inconclusivo")
+            self.assertIsNone(checklist)
+            self.assertEqual(len(problems), 1)
+            get.assert_called_once()
+            self.assertTrue(get.call_args.kwargs["verify"])
+
+    def test_copyright_does_not_indicate_site_age(self):
+        html = "<html><title>Empresa Exemplo</title><meta name='viewport'>" + "a"*1000 + "© 2001</html>"
+        with patch("requests.get", return_value=response(200, html)):
+            status, problems, checklist = avaliar_site_completo("https://empresa.com.br")
+            self.assertEqual(status, "ok")
+            self.assertEqual(problems, [])
+            self.assertIsNotNone(checklist)

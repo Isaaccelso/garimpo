@@ -7,9 +7,9 @@ export function diagnosticoSite(n: { site: string | null; siteStatus: string | n
     status: "sem_site", problemas: "Endereço em plataforma de terceiros; site próprio não identificado.", suprimirChecklist: true, suprimirScore: n.siteStatus !== "sem_site",
   };
   // Registros antigos analisavam inclusive o HTML de respostas de erro.
-  const falhaAntiga = /HTTP\s+[45]\d{2}|site fora do ar|domínio não encontrado/i.test(n.siteProblemas ?? "");
+  const falhaAntiga = /HTTP\s+[45]\d{2}|site fora do ar|domínio não encontrado|certificado de segurança\s*\(SSL\)|sem sinal de atualização desde/i.test(n.siteProblemas ?? "");
   if (n.siteStatus === "inconclusivo" || falhaAntiga) return {
-    status: "inconclusivo", problemas: n.siteStatus === "inconclusivo" ? n.siteProblemas : "A consulta anterior não conseguiu avaliar o conteúdo do site.", suprimirChecklist: true, suprimirScore: true,
+    status: "inconclusivo", problemas: n.siteStatus === "inconclusivo" ? n.siteProblemas : "Diagnóstico anterior não confirmado. É necessário reavaliar o site.", suprimirChecklist: true, suprimirScore: true,
   };
   return {status:n.siteStatus, problemas:n.siteProblemas, suprimirChecklist:n.siteStatus === "sem_site", suprimirScore:false};
 }
