@@ -17,4 +17,10 @@ jobs:
       - run: npm run test:captura
       - run: npm run test:rdap
       - run: npm run typecheck
+      - run: node --experimental-strip-types --test scripts/site-diagnostic.test.mjs
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - run: python -m pip install requests
+      - run: python -m unittest discover -s servicos/captura/tests
       - run: python -m compileall -q servicos/captura
