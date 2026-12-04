@@ -19,6 +19,7 @@ import { configPages } from "@/lib/cloudflare-pages";
 import { db } from "@/lib/db";
 import { AGENTES, brl, ETAPAS, MOTIVOS, NOME_ETAPA, NOME_MOTIVO, ordemEtapa, type Etapa, type Motivo } from "@/lib/etapas";
 import { marcacoes, VARIAVEIS } from "@/lib/modelos";
+import { linkInstagram } from "@/lib/instagram";
 import { linkGoogleMaps } from "@/lib/maps";
 import { numeroLegivel } from "@/lib/telefone";
 
@@ -35,6 +36,7 @@ export default async function Negocio({ params }: { params: Promise<{ id: string
     },
   });
   if (!n) notFound();
+  const instagramUrl = linkInstagram(n.instagram);
   const rdapSuportado = !!n.site && candidatosDominioBr(n.site).length > 0;
   const rdapPendente = rdapSuportado && deveConsultarRdap(n);
   if (rdapPendente) after(() => preencherRdapNegocios([n.id]));
@@ -305,7 +307,11 @@ export default async function Negocio({ params }: { params: Promise<{ id: string
               {n.instagram && (
                 <li className="flex items-start gap-3">
                   <AtSign className="mt-0.5 h-4 w-4 shrink-0 text-tinta-3" />
-                  <a href={n.instagram} target="_blank" rel="noreferrer" className="truncate hover:underline">{n.instagram}</a>
+                  {instagramUrl ? (
+                    <a href={instagramUrl} target="_blank" rel="noopener noreferrer" className="truncate hover:underline">{n.instagram}</a>
+                  ) : (
+                    <span className="truncate">{n.instagram}</span>
+                  )}
                 </li>
               )}
             </ul>
