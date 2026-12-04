@@ -13,5 +13,5 @@ jobs:
           python-version: '3.12'
       - run: pip install requests
       - run: python -m compileall -q servicos/captura
-      - run: python -m unittest test_captura_areas
+      - run: python -m unittest test_captura_areas test_worker_areas
         working-directory: servicos/captura

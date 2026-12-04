@@ -43,6 +43,12 @@ def normalizar(valor):
     return " ".join(unicodedata.normalize("NFKC", str(valor or "")).casefold().split())
 
 
+def chave_fallback(nome, endereco, telefone):
+    nome, endereco = normalizar(nome), normalizar(endereco)
+    telefone = re.sub(r"\D", "", telefone or "")
+    return ("endereco", nome, endereco) if nome and endereco else ("telefone", nome, telefone) if nome and telefone else None
+
+
 def consolidar(checkpoints, areas, limite):
     resultados, vistos, falhas = [], set(), []
     metrics = dict(capturados=0, qualificados=0, descartados=0, limiteDeAnalise=0, duplicatas=0)
@@ -58,9 +64,7 @@ def consolidar(checkpoints, areas, limite):
     unicos = []
     for lead in resultados:
         place = lead.get("placeId")
-        nome, endereco = normalizar(lead.get("nome")), normalizar(lead.get("endereco"))
-        telefone = re.sub(r"\D", "", lead.get("telefone") or "")
-        chave = ("place", place) if place else ("endereco", nome, endereco) if nome and endereco else ("telefone", nome, telefone) if nome and telefone else None
+        chave = ("place", place) if place else chave_fallback(lead.get("nome"), lead.get("endereco"), lead.get("telefone"))
         if chave and chave in vistos:
             metrics["duplicatas"] += 1
             continue

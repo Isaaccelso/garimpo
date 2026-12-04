@@ -12,6 +12,7 @@ import { db } from "@/lib/db";
 import { ativo } from "@/lib/config";
 import { criarNegocio, registrarEvento } from "@/lib/negocios";
 import { normalizarNumero } from "@/lib/telefone";
+import { preencherRdapNegocios } from "@/lib/rdap";
 
 export const esquemaNovaCaptura = z.discriminatedUnion("canal", [
   z.object({ canal: z.literal("MAPS"), fonte: z.enum(["scraper", "places"]).optional(), modo: z.enum(["texto", "mapa"]), queries: z.array(z.string().trim().min(2).max(200)).max(50).optional(), nichos: z.array(z.string().trim().min(2).max(100)).max(15).optional(), areas: z.array(z.object({ lat: z.number().min(-90).max(90), lng: z.number().min(-180).max(180), raio_m: z.number().int().min(500).max(50_000), rotulo: z.string().max(120).optional() })).max(5).optional(), cidade: z.string().trim().max(120).optional(), limite: z.number().int().min(1).max(200).default(30) }),
@@ -20,12 +21,12 @@ export const esquemaNovaCaptura = z.discriminatedUnion("canal", [
 
 export type NovaCaptura = z.infer<typeof esquemaNovaCaptura>;
 
-export function resumirCaptura(captura: { id: string; canal: string; fonte: string | null; parametros: string; status: string; etapa: string | null; mensagem: string | null; progressoAtual: number; progressoTotal: number; capturados: number; qualificados: number; importados: number; descartados: number; resultados: string; checkpoints?: string | null; criadoEm: Date; atualizadoEm: Date; iniciadoEm: Date | null; finalizadoEm: Date | null }) {
+export function resumirCaptura(captura: { id: string; canal: string; fonte: string | null; parametros: string; status: string; etapa: string | null; mensagem: string | null; progressoAtual: number; progressoTotal: number; capturados: number; qualificados: number; importados: number; descartados: number; resultados: string; checkpoints?: string | null; metricasAreas?: string | null; rdapPendente?: boolean; rdapLeaseEm?: Date | null; criadoEm: Date; atualizadoEm: Date; iniciadoEm: Date | null; finalizadoEm: Date | null }) {
   let parametros: Record<string, unknown> = {};
   let resultados: z.infer<typeof esquemaResultadoPersistido>[] = [];
   try { parametros = JSON.parse(captura.parametros); } catch { /* registro antigo */ }
   try { resultados = z.array(esquemaResultadoPersistido).parse(JSON.parse(captura.resultados)); } catch { /* registro antigo ou inválido */ }
-  const { checkpoints: _checkpoints, ...publica } = captura;
+  const { checkpoints: _checkpoints, metricasAreas: _metricasAreas, rdapPendente: _rdapPendente, rdapLeaseEm: _rdapLeaseEm, ...publica } = captura;
   return { ...publica, parametros, resultados, criadoEm: captura.criadoEm.toISOString(), atualizadoEm: captura.atualizadoEm.toISOString(), iniciadoEm: captura.iniciadoEm?.toISOString() ?? null, finalizadoEm: captura.finalizadoEm?.toISOString() ?? null };
 }
 
@@ -166,9 +167,10 @@ export async function atualizarProgresso(id: string, dados: Record<string, unkno
       const checkpoints: Record<string, Checkpoint> = JSON.parse(atual.checkpoints ?? "{}");
       const anterior = checkpoints[cp.areaId];
       if (anterior && JSON.stringify(anterior) === JSON.stringify(cp)) return { count: 1 };
-      if (anterior?.estado === "concluida" || anterior?.estado === "falhou") throw new Error("Área finalizada");
+      if (anterior?.estado === "concluida" || anterior?.estado === "falhou" || anterior?.estado === "ignorada") throw new Error("Área finalizada");
       const esperado = anterior?.tentativas ?? 0;
-      if (cp.estado === "executando" ? cp.tentativas !== esperado + 1 : cp.tentativas !== esperado || anterior?.estado !== "executando") throw new Error("Transição inválida");
+      if (cp.estado === "ignorada" ? cp.tentativas !== esperado : cp.estado === "executando" ? cp.tentativas !== esperado + 1 : cp.tentativas !== esperado || anterior?.estado !== "executando") throw new Error("Transição inválida");
+      if (cp.metricas && cp.metricas.limiteDeAnalise > Math.floor(750 / entrada.areas.length) + Number(cp.indice < 750 % entrada.areas.length)) throw new Error("Orçamento de análise excedido");
       if (cp.estado === "executando" && tentativa > 3) throw new Error("Captura em finalização");
       checkpoints[cp.areaId] = cp;
       return tx.buscaCaptura.updateMany({ where: { id, status: "BUSCANDO", tentativas: tentativa, checkpoints: atual.checkpoints }, data: { checkpoints: JSON.stringify(checkpoints), heartbeatEm: new Date() } });
@@ -263,8 +265,9 @@ export async function concluirCaptura(id: string, dados: Record<string, unknown>
     descartados: Math.max(0, Math.floor(Number(dados.descartados) || 0)),
   };
   const aviso = typeof dados.aviso === "string" && dados.aviso ? dados.aviso.slice(0, 450) : null;
+  const metricasAreas = z.object({ duplicatas: z.number().int().nonnegative(), limiteDeAnalise: z.number().int().min(0).max(750) }).safeParse(dados);
   const mensagem = `${importados} lead(s) novo(s) na esteira. ${metrics.capturados} registro(s) capturado(s); ${metrics.qualificados} passaram pela qualificação.${aviso ? ` ${aviso}` : ""}`;
-  await tx.buscaCaptura.update({ where: { id }, data: { status: "CONCLUIDA", etapa: "concluida", mensagem: mensagem.slice(0, 500), ...metrics, resultados: JSON.stringify(saida), heartbeatEm: new Date(), finalizadoEm: new Date() } });
+  await tx.buscaCaptura.update({ where: { id }, data: { status: "CONCLUIDA", etapa: "concluida", mensagem: mensagem.slice(0, 500), ...metrics, resultados: JSON.stringify(saida), metricasAreas: metricasAreas.success ? JSON.stringify(metricasAreas.data) : undefined, rdapPendente: saida.length > 0, rdapLeaseEm: null, heartbeatEm: new Date(), finalizadoEm: new Date() } });
   enrich({ capture_id: logId(id), capture_status: 'CONCLUIDA', ...metrics });
   return { achou: true, importados, resultados: saida };
   }, { timeout: 240_000, isolationLevel: "Serializable" });
@@ -274,4 +277,20 @@ export async function falharCaptura(id: string, mensagem: string, tentativa: num
   enrich({ capture_id: logId(id), capture_status: 'ERRO' });
   failure('capture.job', mensagem, 'capture_failed');
   return db.buscaCaptura.updateMany({ where: { id, status: "BUSCANDO", tentativas: tentativa }, data: { status: "ERRO", etapa: "erro", mensagem: mensagem.slice(0, 500), finalizadoEm: new Date(), heartbeatEm: new Date() } });
+}
+
+
+// O disparo de RDAP é recuperável mesmo se o processo cair após o commit da
+// importação. O lease e a reserva por negócio em rdap.ts tornam replay seguro.
+export async function processarRdapPendente(id?: string) {
+  const limite = new Date(Date.now() - 30 * 60_000);
+  const onde = { status: "CONCLUIDA", rdapPendente: true, OR: [{ rdapLeaseEm: null }, { rdapLeaseEm: { lt: limite } }] };
+  const captura = await db.buscaCaptura.findFirst({ where: { ...onde, ...(id ? { id } : {}) }, orderBy: { finalizadoEm: "asc" } });
+  if (!captura) return;
+  const lease = new Date();
+  const reservada = await db.buscaCaptura.updateMany({ where: { ...onde, id: captura.id }, data: { rdapLeaseEm: lease } });
+  if (!reservada.count) return;
+  const resultados = z.array(esquemaResultadoPersistido).parse(JSON.parse(captura.resultados));
+  await preencherRdapNegocios(resultados.flatMap(r => r.negocioId ? [r.negocioId] : []));
+  await db.buscaCaptura.updateMany({ where: { id: captura.id, rdapLeaseEm: lease }, data: { rdapPendente: false, rdapLeaseEm: null } });
 }

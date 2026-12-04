@@ -7,6 +7,7 @@ executa o pipeline LeadTrack e devolve resultados e progresso pela API interna.
 from __future__ import annotations
 
 import csv
+import hashlib
 import json
 import logging
 import uuid
@@ -22,7 +23,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlencode, urlparse
-from captura_areas import consolidar, codigo_falha, atraso_retry, identidade_area
+from captura_areas import consolidar, codigo_falha, atraso_retry, identidade_area, chave_fallback
 
 import requests
 
@@ -264,6 +265,18 @@ def capturar_maps_lote(job: dict, config: dict, teto: int = MAX_CANDIDATOS, limi
                 rows = rows[:teto]
                 break
 
+        # O pipeline SQLite usa place_id como chave primária e, na ausência,
+        # usava input_id (compartilhado por uma query inteira). Gere uma chave
+        # local para não fundir empresas nem publicar um Place ID inventado.
+        originais = {}
+        if params.get("modo") == "mapa":
+            for row in rows:
+                if not row["place_id"]:
+                    chave = chave_fallback(row["title"], row["address"], row["phone"])
+                    interno = "garimpo-local-" + (hashlib.sha256(repr(chave).encode()).hexdigest() if chave else uuid.uuid4().hex)
+                    row["place_id"] = interno
+                    originais[interno] = None
+
         fieldnames = ["input_id", "place_id", "title", "category", "address", "review_rating", "review_count", "phone", "website"]
         with raw_file.open("w", encoding="utf-8", newline="") as file:
             writer = csv.DictWriter(file, fieldnames=fieldnames)
@@ -285,6 +298,8 @@ def capturar_maps_lote(job: dict, config: dict, teto: int = MAX_CANDIDATOS, limi
         def site_progress(current, count, name):
             progresso(job["id"], "qualificacao", f"Verificando site {current} de {count}: {name}.", current, count, capturados=len(rows))
         counts = processar.processar(raw_file, queries_file, callback_progresso=site_progress, cidade_padrao=city)
+        if params.get("modo") == "mapa" and counts.get("erros_de_linha", 0):
+            raise RuntimeError("qualification_row_failed")
         connection = __import__("sqlite3").connect(db_file)
         connection.row_factory = __import__("sqlite3").Row
         leads = connection.execute("SELECT * FROM leads WHERE site_status IN ('sem_site', 'site_ruim', 'inconclusivo')").fetchall()
@@ -300,7 +315,7 @@ def capturar_maps_lote(job: dict, config: dict, teto: int = MAX_CANDIDATOS, limi
                 checklist = json.loads(lead["site_checklist"]) if lead["site_checklist"] else None
             except (json.JSONDecodeError, TypeError):
                 checklist = None
-            place_id = lead["place_id"] or source.get("place_id") or None
+            place_id = originais.get(lead["place_id"], lead["place_id"] or source.get("place_id") or None)
             output.append({
                 "nome": lead["nome"], "telefone": lead["telefone"], "cidade": lead["cidade"],
                 "categoria": lead["categoria"], "endereco": lead["endereco"], "site": lead["site_url"],
@@ -345,16 +360,22 @@ def capturar_maps(job: dict, config: dict) -> tuple[list[dict], dict]:
     params = job["entrada"]
     if params.get("modo") != "mapa":
         return capturar_maps_lote(job, config)
-    queries, areas, _ = normalizar_queries(params)
+    try:
+        queries, areas, _ = normalizar_queries(params)
+    except (ValueError, TypeError, KeyError):
+        raise AreasFalharam("Parâmetros de captura inválidos.")
     fonte = params.get("fonte") or config.get("fonte") or "scraper"
+    config_error = None
     if fonte not in ("scraper", "places") or (fonte == "places" and not config.get("placesApiKey")):
-        raise AreasFalharam("Configuração de captura inválida. Confira Conexões.")
-    if fonte == "scraper":
+        config_error = "configuracao_invalida"
+    if fonte == "scraper" and job["tentativa"] <= 3:
         try:
             scraper_bin()
         except RuntimeError:
-            raise AreasFalharam("Scraper indisponível. Confira a instalação.")
+            config_error = "scraper_indisponivel"
     checkpoints = dict(job.get("checkpoints") or {})
+    if any(cp.get("erro") in ("http_401", "http_403") for cp in checkpoints.values()):
+        config_error = "credenciais_recusadas"
     if checkpoints:
         event("capture.job.resumed", capture_id=safe_id(job["id"]), area_count=len(areas))
     try:
@@ -362,18 +383,19 @@ def capturar_maps(job: dict, config: dict) -> tuple[list[dict], dict]:
             # A posição é estável nos parâmetros imutáveis da captura.
             area_id = identidade_area(indice, area)
             cp = checkpoints.get(area_id)
-            if cp and cp["estado"] in ("concluida", "falhou"):
+            if cp and cp["estado"] in ("concluida", "falhou", "ignorada"):
                 continue
             fields = dict(capture_id=safe_id(job["id"]), area_id=area_id,
                           group_index=indice + 1, group_count=len(areas), source=fonte)
             base = dict(areaId=area_id, indice=indice, rotulo=area["rotulo"], resultados=[])
             tentativas = cp["tentativas"] if cp else 0
             # Um reinício consome a tentativa que já havia sido iniciada.
-            if job["tentativa"] > 3 or tentativas >= 3:
-                if cp and cp["estado"] == "executando":
-                    cp = dict(base, estado="falhou", tentativas=tentativas, erro="interrompida")
-                    salvar_checkpoint(job, cp)
-                    checkpoints[area_id] = cp
+            if config_error or job["tentativa"] > 3 or tentativas >= 3:
+                cp = dict(base, estado="ignorada", tentativas=tentativas,
+                          erro=config_error or "interrompida")
+                salvar_checkpoint(job, cp)
+                checkpoints[area_id] = cp
+                event("capture.area.failed", True, **fields, attempt=tentativas, error_code=cp["erro"])
                 continue
             if cp and cp["estado"] == "retry":
                 time.sleep(atraso_retry(tentativas))
@@ -382,7 +404,7 @@ def capturar_maps(job: dict, config: dict) -> tuple[list[dict], dict]:
                 cp = dict(base, estado="executando", tentativas=tentativas)
                 salvar_checkpoint(job, cp)
                 checkpoints[area_id] = cp
-                AREA_PROGRESS = (sum(x["estado"] in ("concluida", "falhou") for x in checkpoints.values()), len(areas))
+                AREA_PROGRESS = (sum(x["estado"] in ("concluida", "falhou", "ignorada") for x in checkpoints.values()), len(areas))
                 progresso(job["id"], "captura", f"Área {indice + 1}/{len(areas)}: {area['rotulo']} (tentativa {tentativas}).")
                 started = time.monotonic()
                 event("capture.area.started", **fields, attempt=tentativas)
@@ -404,7 +426,7 @@ def capturar_maps(job: dict, config: dict) -> tuple[list[dict], dict]:
                         continue
                     # Credenciais recusadas são globais; não insistir em outras áreas.
                     if codigo in ("http_401", "http_403"):
-                        break
+                        config_error = "credenciais_recusadas"
                     break
                 else:
                     cp = dict(base, estado="concluida", tentativas=tentativas, resultados=leads,
@@ -414,8 +436,8 @@ def capturar_maps(job: dict, config: dict) -> tuple[list[dict], dict]:
                     event("capture.area.completed", **fields, attempt=tentativas,
                           duration_ms=round((time.monotonic()-started)*1000), result_count=len(leads))
                     break
-            if cp and cp.get("erro") in ("http_401", "http_403"):
-                break
+            AREA_PROGRESS = (sum(x["estado"] in ("concluida", "falhou", "ignorada") for x in checkpoints.values()), len(areas))
+            progresso(job["id"], "captura", f"Área {indice + 1}/{len(areas)} processada.")
         leads, metrics = consolidar(checkpoints, areas, int(params.get("limite", 30)))
         AREA_PROGRESS = None
         progresso(job["id"], "consolidacao", "Consolidando áreas processadas.", len(areas), len(areas), capturados=metrics["capturados"])
@@ -540,7 +562,14 @@ def process_job(job: dict):
             else:
                 leads, metrics = capturar_instagram(job)
         record.update({"result_count": len(leads), **{k: v for k, v in metrics.items() if k in ("capturados", "qualificados", "descartados", "descartadosLocalizacao", "importados") and isinstance(v, (int, float))}})
-        api(f"/api/interno/captura/trabalhos/{job['id']}/concluir", {"tentativa": job["tentativa"], "resultados": leads, **metrics}, timeout=270)
+        for tentativa_envio in range(3):
+            try:
+                api(f"/api/interno/captura/trabalhos/{job['id']}/concluir", {"tentativa": job["tentativa"], "resultados": leads, **metrics}, timeout=270)
+                break
+            except (requests.ConnectionError, requests.Timeout):
+                if tentativa_envio == 2:
+                    raise
+                time.sleep(2 ** tentativa_envio)
     except Exception as error:
         failed = True
         record["error"] = error_info(error)
