@@ -10,7 +10,6 @@ import { Mascote } from "@/components/mascote";
 
 type Item = { href: string; nome: string; conta?: number; icone: NomeIcone };
 type Grupo = { nome: string; itens: Item[] };
-export type StatusConexoes = { checkout: boolean; whatsapp: boolean; rastro: boolean; email: boolean };
 
 /** Recolhida: só os ícones (a escolha fica no navegador; o script do <head> aplica antes de pintar). */
 function useRecolhido() {
@@ -36,14 +35,12 @@ export function Menu({
   usuario,
   email,
   grupos,
-  conexoes,
   sair,
 }: {
   nomeSistema: string;
   usuario: string;
   email: string;
   grupos: Grupo[];
-  conexoes: StatusConexoes;
   sair: () => Promise<void>;
 }) {
   const caminho = usePathname();
@@ -77,12 +74,6 @@ export function Menu({
       </div>
 
       <Navegacao grupos={grupos} ativo={ativo} caminho={caminho} mini={mini} />
-
-      {!mini && (
-        <div className="shrink-0 [@media(max-height:780px)]:hidden">
-          <StatusCard conexoes={conexoes} />
-        </div>
-      )}
 
       <div className={`border-t border-linha/80 ${mini ? "flex flex-col items-center gap-2 px-2 py-3" : "p-3"}`}>
         {mini ? (
@@ -151,35 +142,6 @@ export function Menu({
   );
 }
 
-/** Saúde das conexões num relance: quatro pontos, verde = ligado. */
-function StatusCard({ conexoes }: { conexoes: StatusConexoes }) {
-  const itens: { id: keyof StatusConexoes; nome: string }[] = [
-    { id: "checkout", nome: "Checkout" },
-    { id: "whatsapp", nome: "WhatsApp" },
-    { id: "rastro", nome: "Captura" },
-    { id: "email", nome: "E-mail" },
-  ];
-  const ligadas = itens.filter((i) => conexoes[i.id]).length;
-  return (
-    <Link href="/conexoes" className="mx-3 mb-2 block rounded-md px-2 py-2 hover:bg-rebaixo/60 focus-visible:outline-2 focus-visible:outline-tinta">
-      <span className="flex items-center justify-between text-xs font-medium text-tinta-3">
-        Conexões
-        <span className="num normal-case tracking-normal text-tinta-2">
-          {ligadas}/{itens.length}
-        </span>
-      </span>
-      <span className="mt-2 grid grid-cols-4 gap-1.5">
-        {itens.map((i) => (
-          <span key={i.id} className="flex flex-col items-center gap-1" title={`${i.nome}: ${conexoes[i.id] ? "ligado" : "desligado"}`}>
-            <span className={`h-1.5 w-full rounded-full ${conexoes[i.id] ? "bg-ok" : "bg-linha-forte"}`} />
-            <span className="text-[10px] text-tinta-3">{i.nome}</span>
-          </span>
-        ))}
-      </span>
-    </Link>
-  );
-}
-
 /** Marca estática (aba, página de pagamento): o mascote no quadrado grafite. */
 export function Marca({ tamanho = 22 }: { tamanho?: number }) {
   // eslint-disable-next-line @next/next/no-img-element
@@ -192,7 +154,6 @@ const iconesGrupo: Record<string, NomeIcone> = {
   Material: "livro",
   Dinheiro: "dinheiro",
   Sistema: "conta",
-  Comunidade: "usuarios",
 };
 
 function Navegacao({ grupos, ativo, caminho, mini }: { grupos: Grupo[]; ativo: (href: string) => boolean; caminho: string; mini: boolean }) {
@@ -200,7 +161,6 @@ function Navegacao({ grupos, ativo, caminho, mini }: { grupos: Grupo[]; ativo: (
   const id = useId();
   const [fechados, setFechados] = useState<Record<string, boolean>>({});
   const [etiqueta, setEtiqueta] = useState<{ nome: string; top: number; left: number } | null>(null);
-  const pedagioPendente = usePedagioPendente();
   const grupoAtivo = grupos.find((g) => g.itens.some((i) => i.href !== "/" && ativo(i.href)))?.nome;
 
   // Ao navegar por um atalho externo, revela automaticamente a seção de destino.
@@ -220,7 +180,6 @@ function Navegacao({ grupos, ativo, caminho, mini }: { grupos: Grupo[]; ativo: (
 
   const renderItem = (i: Item) => {
     const sim = ativo(i.href);
-    const pendente = i.href === "/pedagio" && pedagioPendente;
     const mostrarEtiqueta = (el: HTMLElement) => {
       const r = el.getBoundingClientRect();
       setEtiqueta({ nome: i.nome, top: r.top + r.height / 2, left: r.right + 12 });
@@ -230,7 +189,7 @@ function Navegacao({ grupos, ativo, caminho, mini }: { grupos: Grupo[]; ativo: (
         <Link
           href={i.href}
           aria-current={sim ? "page" : undefined}
-          aria-label={mini || pendente ? [i.nome, i.conta ? String(i.conta) : "", pendente ? "Pedágio pendente" : ""].filter(Boolean).join(", ") : undefined}
+          aria-label={mini ? [i.nome, i.conta ? String(i.conta) : ""].filter(Boolean).join(", ") : undefined}
           onMouseEnter={mini ? (e) => mostrarEtiqueta(e.currentTarget) : undefined}
           onMouseLeave={mini ? () => setEtiqueta(null) : undefined}
           onFocus={mini ? (e) => mostrarEtiqueta(e.currentTarget) : undefined}
@@ -244,7 +203,6 @@ function Navegacao({ grupos, ativo, caminho, mini }: { grupos: Grupo[]; ativo: (
               {mini ? (i.conta > 9 ? "9+" : i.conta) : (i.conta > 99 ? "99+" : i.conta)}
             </span>
           )}
-          {pendente && <span title="Pedágio pendente" aria-hidden className={`h-2 w-2 shrink-0 rounded-full bg-[#e3ad35] ${mini ? "absolute right-1 top-1" : ""}`} />}
         </Link>
       </li>
     );
@@ -300,28 +258,6 @@ function Navegacao({ grupos, ativo, caminho, mini }: { grupos: Grupo[]; ativo: (
       )}
     </nav>
   );
-}
-
-/** Ainda falta pagar o pedágio? (guardado no navegador pela página Pedágio) */
-function usePedagioPendente() {
-  const [pendente, setPendente] = useState(false);
-  useEffect(() => {
-    const ler = () => {
-      try {
-        setPendente((JSON.parse(localStorage.getItem("garimpo:pedagio") ?? "[]") as string[]).length < 4);
-      } catch {
-        setPendente(true);
-      }
-    };
-    ler();
-    window.addEventListener("storage", ler);
-    window.addEventListener("garimpo:pedagio", ler);
-    return () => {
-      window.removeEventListener("storage", ler);
-      window.removeEventListener("garimpo:pedagio", ler);
-    };
-  }, []);
-  return pendente;
 }
 
 /** Cancela de pedágio que pula de tempos em tempos, como uma notificação. */
