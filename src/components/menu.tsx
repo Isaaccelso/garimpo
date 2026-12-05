@@ -1,9 +1,9 @@
 "use client";
 
-import { ChevronLeft, LogOut } from "lucide-react";
+import { ChevronDown, ChevronLeft, LogOut } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 
 import { Icone, type NomeIcone } from "@/components/icones";
 import { Mascote } from "@/components/mascote";
@@ -68,26 +68,21 @@ export function Menu({
 
   const conteudo = (mini: boolean) => (
     <>
-      {/* brilho e hachura do fundo */}
-      <div aria-hidden className="pointer-events-none absolute inset-0 -z-10 bg-[radial-gradient(120%_40%_at_0%_0%,var(--info-suave),transparent_60%),linear-gradient(180deg,var(--superficie),var(--fundo)_55%)]" />
-      <div aria-hidden className="hachura hachura-cheia pointer-events-none absolute inset-x-0 top-0 -z-10 h-[340px]" />
-
-      <div className={`flex h-[72px] shrink-0 items-center gap-3 ${mini ? "justify-center px-0" : "px-5"}`}>
-        <Mascote tamanho={mini ? 36 : 38} ladrilho />
+      <div className={`flex h-16 shrink-0 items-center gap-2.5 ${mini ? "justify-center px-0" : "px-4"}`}>
+        <Mascote tamanho={32} ladrilho seguir={false} />
         <span className={`menu-rotulo min-w-0 ${mini ? "hidden" : ""}`}>
-          <span className="display block truncate text-[21px] leading-none tracking-[-0.035em]">{nomeSistema}</span>
+          <span className="display block truncate text-[18px] leading-none tracking-[-0.025em]">{nomeSistema}</span>
           <span className="mt-1 block text-[11px] font-medium text-tinta-3">prospecção aberta</span>
         </span>
       </div>
 
-      {/* Em tela baixa o cartão de conexões sai, para os itens do menu caberem */}
+      <Navegacao grupos={grupos} ativo={ativo} caminho={caminho} mini={mini} />
+
       {!mini && (
-        <div className="[@media(max-height:780px)]:hidden">
+        <div className="shrink-0 [@media(max-height:780px)]:hidden">
           <StatusCard conexoes={conexoes} />
         </div>
       )}
-
-      <Navegacao grupos={grupos} ativo={ativo} caminho={caminho} mini={mini} />
 
       <div className={`border-t border-linha/80 ${mini ? "flex flex-col items-center gap-2 px-2 py-3" : "p-3"}`}>
         {mini ? (
@@ -99,9 +94,9 @@ export function Menu({
             </form>
           </>
         ) : (
-          <div className="rounded-[14px] border border-linha bg-superficie/80 p-2.5 shadow-[var(--sombra)]">
+          <div className="rounded-lg p-1">
             <div className="flex items-center gap-2.5 px-1">
-              <span className="display grid h-8 w-8 shrink-0 place-items-center rounded-[10px] bg-tinta text-[13px] font-semibold text-fundo">{usuario.slice(0, 1).toUpperCase()}</span>
+              <span className="display grid h-8 w-8 shrink-0 place-items-center rounded-md bg-rebaixo text-[13px] font-semibold text-tinta">{usuario.slice(0, 1).toUpperCase()}</span>
               <span className="min-w-0 flex-1 leading-tight">
                 <span className="block truncate text-[13px] font-semibold">{usuario}</span>
                 <span className="block truncate text-[11px] text-tinta-3">{email}</span>
@@ -121,7 +116,7 @@ export function Menu({
   return (
     <>
       <aside
-        className="menu-lateral fixed inset-y-0 left-0 z-30 hidden flex-col border-r border-linha lg:flex"
+        className="menu-lateral fixed inset-y-0 left-0 z-30 hidden flex-col border-r border-linha bg-superficie lg:flex"
         style={{ width: "var(--menu)" }}
         aria-label="Menu"
       >
@@ -131,9 +126,9 @@ export function Menu({
           onClick={alternar}
           aria-label={recolhido ? "Abrir o menu" : "Recolher o menu"}
           title={`${recolhido ? "Abrir" : "Recolher"} o menu (⌘B)`}
-          className="group absolute -right-[13px] top-1/2 z-10 grid h-[26px] w-[26px] -translate-y-1/2 place-items-center rounded-full border border-linha-forte bg-superficie text-tinta-2 shadow-[var(--sombra-alta)] transition-[transform,background-color,color] duration-200 hover:scale-110 hover:bg-tinta hover:text-fundo"
+          className="absolute -right-3 top-1/2 z-10 grid h-6 w-6 -translate-y-1/2 place-items-center rounded-full border border-linha bg-superficie text-tinta-3 transition-colors hover:bg-rebaixo hover:text-tinta focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-tinta"
         >
-          <ChevronLeft className={`h-3.5 w-3.5 transition-transform duration-300 ${recolhido ? "rotate-180" : ""}`} strokeWidth={2.5} />
+          <ChevronLeft className={`h-3.5 w-3.5 transition-transform duration-300 ${recolhido ? "rotate-180" : ""}`} strokeWidth={1.8} />
         </button>
       </aside>
 
@@ -149,7 +144,7 @@ export function Menu({
       {aberto && (
         <div className="fixed inset-0 z-40 lg:hidden" id="menu-movel">
           <button className="fundo-entra absolute inset-0 bg-black/30" aria-label="Fechar menu" onClick={() => setAberto(false)} />
-          <aside className="gaveta-esquerda absolute inset-y-0 left-0 isolate flex w-[min(86vw,300px)] flex-col overflow-hidden border-r border-linha">{conteudo(false)}</aside>
+          <aside className="gaveta-esquerda absolute inset-y-0 left-0 isolate flex w-[min(86vw,300px)] flex-col overflow-hidden border-r border-linha bg-superficie">{conteudo(false)}</aside>
         </div>
       )}
     </>
@@ -166,8 +161,8 @@ function StatusCard({ conexoes }: { conexoes: StatusConexoes }) {
   ];
   const ligadas = itens.filter((i) => conexoes[i.id]).length;
   return (
-    <Link href="/conexoes" className="caixa-viva mx-3 mb-1 block rounded-[14px] border border-linha bg-superficie/70 px-3 py-2.5 shadow-[var(--sombra)] backdrop-blur-sm">
-      <span className="flex items-center justify-between text-[11px] font-semibold uppercase tracking-[0.08em] text-tinta-3">
+    <Link href="/conexoes" className="mx-3 mb-2 block rounded-md px-2 py-2 hover:bg-rebaixo/60 focus-visible:outline-2 focus-visible:outline-tinta">
+      <span className="flex items-center justify-between text-xs font-medium text-tinta-3">
         Conexões
         <span className="num normal-case tracking-normal text-tinta-2">
           {ligadas}/{itens.length}
@@ -191,101 +186,115 @@ export function Marca({ tamanho = 22 }: { tamanho?: number }) {
   return <img src="/simbolo.svg" width={tamanho} height={tamanho} alt="" aria-hidden className="shrink-0" />;
 }
 
-/**
- * Itens do menu com um destaque que desliza até o item ativo. Recolhido,
- * vira uma coluna de ícones com o nome numa etiqueta ao passar o mouse.
- */
+/** Seções expansíveis, com a visão geral fora dos grupos e o modo compacto em ícones. */
+const iconesGrupo: Record<string, NomeIcone> = {
+  "Operação": "fluxo",
+  Material: "livro",
+  Dinheiro: "dinheiro",
+  Sistema: "conta",
+  Comunidade: "usuarios",
+};
+
 function Navegacao({ grupos, ativo, caminho, mini }: { grupos: Grupo[]; ativo: (href: string) => boolean; caminho: string; mini: boolean }) {
-  const caixa = useRef<HTMLDivElement>(null);
-  const [pos, setPos] = useState<{ y: number; h: number } | null>(null);
-  // Recolhido, o nome aparece numa etiqueta "fixed": assim a lista pode rolar sem cortar a etiqueta.
+  const lista = useRef<HTMLElement>(null);
+  const id = useId();
+  const [fechados, setFechados] = useState<Record<string, boolean>>({});
   const [etiqueta, setEtiqueta] = useState<{ nome: string; top: number; left: number } | null>(null);
   const pedagioPendente = usePedagioPendente();
-  useLayoutEffect(() => {
-    const medir = () => {
-      const base = caixa.current;
-      const el = base?.querySelector<HTMLElement>('a[aria-current="page"]');
-      if (!base || !el) return setPos(null);
-      const a = el.getBoundingClientRect();
-      const b = base.getBoundingClientRect();
-      setPos({ y: a.top - b.top, h: a.height });
-      // O item da tela atual nunca fica escondido: rola a lista até ele, se precisar.
-      const lista = base.closest("nav");
-      if (lista && lista.scrollHeight > lista.clientHeight) {
-        const l = lista.getBoundingClientRect();
-        if (a.top < l.top + 8) lista.scrollTop -= l.top + 8 - a.top;
-        else if (a.bottom > l.bottom - 8) lista.scrollTop += a.bottom - (l.bottom - 8);
-      }
+  const grupoAtivo = grupos.find((g) => g.itens.some((i) => i.href !== "/" && ativo(i.href)))?.nome;
+
+  // Ao navegar por um atalho externo, revela automaticamente a seção de destino.
+  useEffect(() => {
+    if (grupoAtivo) setFechados((anteriores) => anteriores[grupoAtivo] ? { ...anteriores, [grupoAtivo]: false } : anteriores);
+  }, [caminho, grupoAtivo]);
+
+  useEffect(() => {
+    const nav = lista.current;
+    const el = nav?.querySelector<HTMLElement>('a[aria-current="page"]');
+    if (!nav || !el || nav.clientHeight === 0 || el.getClientRects().length === 0) return;
+    const a = el.getBoundingClientRect();
+    const n = nav.getBoundingClientRect();
+    if (a.top < n.top + 4) nav.scrollTop -= n.top + 4 - a.top;
+    else if (a.bottom > n.bottom - 4) nav.scrollTop += a.bottom - (n.bottom - 4);
+  }, [caminho, mini, fechados]);
+
+  const renderItem = (i: Item) => {
+    const sim = ativo(i.href);
+    const pendente = i.href === "/pedagio" && pedagioPendente;
+    const mostrarEtiqueta = (el: HTMLElement) => {
+      const r = el.getBoundingClientRect();
+      setEtiqueta({ nome: i.nome, top: r.top + r.height / 2, left: r.right + 12 });
     };
-    medir();
-    const t = setTimeout(medir, 320);
-    return () => clearTimeout(t);
-  }, [caminho, mini]);
-  return (
-    <nav className={`min-h-0 flex-1 overflow-y-auto overflow-x-hidden pb-4 ${mini ? "px-2.5" : "px-3"}`} aria-label="Seções" onScroll={() => setEtiqueta(null)}>
-      <div ref={caixa} className="relative">
-        <span
-          aria-hidden
-          className="indicador-menu pointer-events-none absolute left-0 right-0 top-0 rounded-[12px] bg-superficie shadow-[var(--sombra),inset_0_0_0_1px_var(--linha)]"
-          style={{ transform: `translateY(${pos?.y ?? 0}px)`, height: pos?.h ?? 40, opacity: pos ? 1 : 0 }}
+    return (
+      <li key={i.href} className="relative">
+        <Link
+          href={i.href}
+          aria-current={sim ? "page" : undefined}
+          aria-label={mini || pendente ? [i.nome, i.conta ? String(i.conta) : "", pendente ? "Pedágio pendente" : ""].filter(Boolean).join(", ") : undefined}
+          onMouseEnter={mini ? (e) => mostrarEtiqueta(e.currentTarget) : undefined}
+          onMouseLeave={mini ? () => setEtiqueta(null) : undefined}
+          onFocus={mini ? (e) => mostrarEtiqueta(e.currentTarget) : undefined}
+          onBlur={mini ? () => setEtiqueta(null) : undefined}
+          className={`relative flex items-center rounded-md text-[13px] transition-colors focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-tinta ${mini ? "h-9 justify-center" : "h-8 gap-2.5 px-2"} ${sim ? "bg-rebaixo font-medium text-tinta" : "text-tinta-2 hover:bg-rebaixo/70 hover:text-tinta"}`}
         >
-          <span className="absolute inset-y-2.5 left-0 w-[3px] rounded-r-full bg-info" />
-        </span>
-        {grupos.map((g) => (
-          <div key={g.nome} className="mt-5 first:mt-3 [@media(max-height:780px)]:mt-3">
+          <Icone nome={i.icone} className="h-4 w-4 shrink-0" strokeWidth={1.7} />
+          {!mini && <span className="min-w-0 flex-1 truncate">{i.nome}</span>}
+          {!!i.conta && (
+            <span className={`num grid min-w-5 place-items-center rounded-md bg-linha px-1.5 text-[11px] leading-[18px] text-tinta-2 ${mini ? "absolute right-0 top-0 min-w-4 px-1 text-[10px] leading-4" : ""}`}>
+              {mini ? (i.conta > 9 ? "9+" : i.conta) : (i.conta > 99 ? "99+" : i.conta)}
+            </span>
+          )}
+          {pendente && <span title="Pedágio pendente" aria-hidden className={`h-2 w-2 shrink-0 rounded-full bg-[#e3ad35] ${mini ? "absolute right-1 top-1" : ""}`} />}
+        </Link>
+      </li>
+    );
+  };
+
+  const inicio = grupos.flatMap((g) => g.itens).find((i) => i.href === "/");
+  return (
+    <nav ref={lista} className={`min-h-0 flex-1 overflow-y-auto overflow-x-hidden pb-3 ${mini ? "px-2.5" : "px-3"}`} aria-label="Seções" onScroll={() => setEtiqueta(null)}>
+      {inicio && (
+        <div className="mb-2">
+          {!mini && <p className="px-2 pb-1 text-xs text-tinta-3">Painel</p>}
+          <ul>{renderItem(inicio)}</ul>
+        </div>
+      )}
+      {grupos.map((g, index) => {
+        const itens = g.itens.filter((i) => i.href !== "/");
+        if (!itens.length) return null;
+        const aberto = !fechados[g.nome];
+        const subId = `${id}-${index}`;
+        return (
+          <div key={g.nome} className={mini ? "mt-3" : "mt-1.5"}>
             {mini ? (
-              <span aria-hidden className="mx-auto mb-2 block h-px w-6 bg-linha-forte" />
+              <>
+                <span aria-hidden className="mx-auto mb-1.5 block h-px w-6 bg-linha" />
+                <ul className="flex flex-col gap-0.5">{itens.map(renderItem)}</ul>
+              </>
             ) : (
-              <p className="flex items-center gap-2 px-2.5 pb-1.5 text-[10.5px] font-semibold uppercase tracking-[0.1em] text-tinta-3">
-                {g.nome}
-                <span aria-hidden className="h-px flex-1 bg-gradient-to-r from-linha to-transparent" />
-              </p>
+              <>
+                <button
+                  type="button"
+                  aria-expanded={aberto}
+                  aria-controls={subId}
+                  onClick={() => setFechados((anteriores) => ({ ...anteriores, [g.nome]: !anteriores[g.nome] }))}
+                  className="flex h-8 w-full items-center gap-2.5 rounded-md px-2 text-left text-[13px] font-semibold text-tinta transition-colors hover:bg-rebaixo/70 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-tinta"
+                >
+                  <Icone nome={iconesGrupo[g.nome] ?? "lista"} className="h-4 w-4 shrink-0" strokeWidth={1.7} />
+                  <span className="min-w-0 flex-1 truncate">{g.nome}</span>
+                  {!aberto && itens.some((i) => ativo(i.href)) && <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-tinta-3" />}
+                  <ChevronDown aria-hidden className={`h-3.5 w-3.5 shrink-0 text-tinta-3 motion-safe:transition-transform ${aberto ? "" : "-rotate-90"}`} strokeWidth={1.7} />
+                </button>
+                <ul id={subId} hidden={!aberto} className="ml-4 mt-0.5 space-y-0.5 border-l border-linha pl-2">
+                  {itens.map(renderItem)}
+                </ul>
+              </>
             )}
-            <ul className="flex flex-col gap-0.5">
-              {g.itens.map((i) => {
-                const sim = ativo(i.href);
-                return (
-                  <li
-                    key={i.href}
-                    className="group/item relative"
-                    onMouseEnter={
-                      mini
-                        ? (e) => {
-                            const r = e.currentTarget.getBoundingClientRect();
-                            setEtiqueta({ nome: i.nome, top: r.top + r.height / 2, left: r.right + 12 });
-                          }
-                        : undefined
-                    }
-                    onMouseLeave={mini ? () => setEtiqueta(null) : undefined}
-                  >
-                    <Link
-                      href={i.href}
-                      aria-current={sim ? "page" : undefined}
-                      aria-label={mini ? i.nome : undefined}
-                      className={`relative flex h-10 items-center rounded-[12px] text-[14px] [@media(max-height:780px)]:h-9 transition-colors duration-200 ${mini ? "justify-center" : "gap-3 px-2.5"} ${sim ? "font-semibold text-tinta" : "font-medium text-tinta-2 hover:bg-rebaixo/70 hover:text-tinta"}`}
-                    >
-                      <span className={`grid h-7 w-7 shrink-0 place-items-center rounded-[8px] transition-colors duration-200 ${sim ? "bg-tinta text-fundo" : "text-tinta-3 group-hover/item:text-tinta"}`}>
-                        <Icone nome={i.icone} className="h-[17px] w-[17px]" />
-                      </span>
-                      {!mini && <span className="flex-1 truncate">{i.nome}</span>}
-                      {!mini && i.href === "/pedagio" && pedagioPendente ? <Cancela /> : null}
-                      {!!i.conta &&
-                        (mini ? (
-                          <span className="num absolute right-1 top-1 grid h-4 min-w-4 place-items-center rounded-full bg-info px-1 text-[10px] text-white">{i.conta > 9 ? "9+" : i.conta}</span>
-                        ) : (
-                          <span className={`num rounded-full px-1.5 text-[11px] leading-[18px] text-white ${i.href === "/captura" ? "bg-acao" : "bg-info"}`}>{i.conta > 99 ? "99+" : i.conta}</span>
-                        ))}
-                      {mini && i.href === "/pedagio" && pedagioPendente ? <span className="pulso absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-[#e3ad35]" /> : null}
-                    </Link>
-                  </li>
-                );
-              })}
-            </ul>
           </div>
-        ))}
-      </div>
+        );
+      })}
       {mini && etiqueta && (
-        <span className="pointer-events-none fixed z-[60] -translate-y-1/2 whitespace-nowrap rounded-lg bg-tinta px-2.5 py-1.5 text-[12px] font-semibold text-fundo shadow-[var(--sombra-alta)]" style={{ top: etiqueta.top, left: etiqueta.left }}>
+        <span className="pointer-events-none fixed z-[60] -translate-y-1/2 whitespace-nowrap rounded-md bg-tinta px-2.5 py-1.5 text-xs font-medium text-fundo shadow-[var(--sombra)]" style={{ top: etiqueta.top, left: etiqueta.left }}>
           {etiqueta.nome}
         </span>
       )}
