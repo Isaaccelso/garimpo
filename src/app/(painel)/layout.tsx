@@ -2,7 +2,7 @@ import { redirect } from "next/navigation";
 
 import { BarraTopo } from "@/components/barra-topo";
 import { Menu } from "@/components/menu";
-import { configGeral, resumoIntegracoes } from "@/lib/config";
+import { configGeral } from "@/lib/config";
 import { db } from "@/lib/db";
 import { exigirUsuario, fecharSessao } from "@/lib/sessao";
 
@@ -16,9 +16,8 @@ async function sair() {
 
 export default async function LayoutPainel({ children }: { children: React.ReactNode }) {
   const usuario = await exigirUsuario();
-  const [geral, resumo, naoLidas, capturasAtivas] = await Promise.all([
+  const [geral, naoLidas, capturasAtivas] = await Promise.all([
     configGeral(),
-    resumoIntegracoes(),
     db.negocio.count({ where: { etapa: "RESPONDEU", conversaPausada: false } }),
     db.buscaCaptura.count({ where: { status: { in: ["FILA", "BUSCANDO"] } } }),
   ]);
@@ -67,7 +66,7 @@ export default async function LayoutPainel({ children }: { children: React.React
   ];
   return (
     <div className="min-h-[100svh]">
-      <Menu nomeSistema={geral.nomeSistema} usuario={usuario.nome} email={usuario.email} grupos={grupos} sair={sair} conexoes={{ checkout: !!resumo.checkout?.ativo, whatsapp: !!resumo.whatsapp?.ativo, rastro: !!resumo.rastro?.ativo, email: !!resumo.email?.ativo }} />
+      <Menu nomeSistema={geral.nomeSistema} usuario={usuario.nome} email={usuario.email} grupos={grupos.filter((g) => g.nome !== "Comunidade")} sair={sair} />
       <div className="conteudo-painel">
         <main className="mx-auto w-full max-w-[1920px] px-4 pb-24 pt-7 sm:px-10 sm:pt-10">
           <BarraTopo naoLidas={naoLidas} telas={grupos.flatMap((g) => g.itens.map((i) => ({ href: i.href, nome: i.nome })))} />
